@@ -220,11 +220,16 @@ def record_outcome(
     realized_at: dt.datetime,
     benchmark_errors: dict | None = None,
     notes: str | None = None,
+    bars_elapsed: int | None = None,
 ) -> ForecastOutcome:
     """Score a forecast against its realised outcome.
 
     Refuses to write before ``resolves_at``: scoring a forecast whose horizon
     has not closed would compare it to an incomplete outcome and flatter it.
+
+    ``resolves_at`` is a calendar estimate padded for weekends, so the bar that
+    completes the horizon is normally dated before it. A caller that counted
+    the bars passes ``bars_elapsed``, and the count decides instead.
     """
     if forecast.outcome is not None:
         raise ImmutabilityError(
@@ -234,7 +239,12 @@ def record_outcome(
         )
 
     now = now_utc()
-    if realized_at < forecast.resolves_at:
+    complete = (
+        bars_elapsed >= forecast.horizon_bars
+        if bars_elapsed is not None
+        else realized_at >= forecast.resolves_at
+    )
+    if not complete:
         raise ValueError(
             f"the outcome is timestamped {realized_at.isoformat()} but the forecast "
             f"does not resolve until {forecast.resolves_at.isoformat()}; scoring it "

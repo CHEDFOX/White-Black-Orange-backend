@@ -91,54 +91,34 @@ def refresh_instrument_prices(self, instrument_id: str, adjustment_basis: str) -
     from app.db.models.enums import JobStatus
     from app.db.session import session_scope
     from app.ingestion.prices import incremental_update
-    from app.ingestion.sources import get_data_source
-    from app.providers.registry import active_provider_keys, get_provider
+    from app.services.data_access import get_instrument
+    from app.services.onboarding import feed_for
 
     with session_scope() as session:
-        from app.services.data_access import get_instrument
-
         instrument = get_instrument(session, uuid.UUID(instrument_id))
-        for provider_key in active_provider_keys():
-            source = get_data_source(session, provider_key)
-            if source is None:
-                continue
-            provider = get_provider(provider_key)
-            if not provider.capabilities.supports("prices"):
-                continue
-
-            # Use the symbol this provider knows the instrument by, not our own.
-            identifier = next(
-                (
-                    i.identifier
-                    for i in instrument.identifiers
-                    if i.data_source_id == source.id
-                ),
-                None,
-            )
-            if identifier is None:
-                continue
-
+        feed = feed_for(session, instrument)
+        if feed is not None:
             try:
                 report = incremental_update(
                     session,
-                    provider=provider,
-                    data_source=source,
+                    provider=feed.provider,
+                    data_source=feed.source,
                     instrument=instrument,
-                    provider_symbol=identifier,
+                    provider_symbol=feed.symbol,
                     adjustment_basis=adjustment_basis,
                 )
             except Exception as exc:
                 log.warning(
                     "price_refresh_failed",
                     instrument=instrument.symbol,
-                    provider=provider_key,
+                    provider=feed.provider.key,
                     error=str(exc),
                 )
                 raise self.retry(exc=exc) from exc
 
             return {
                 "instrument": instrument.symbol,
-                "provider": provider_key,
+                "provider": feed.provider.key,
                 "inserted": report.bars_inserted,
                 "revised": report.bars_revised,
                 "unchanged": report.bars_unchanged,
@@ -205,12 +185,12 @@ def evaluate_due_forecasts(limit: int = 500) -> dict:
                 forecast.instrument_id,
                 AsOf.now(purpose="forecast_evaluation"),
                 start=forecast.information_cutoff,
-                end=forecast.resolves_at,
                 resolution=forecast.resolution,
                 adjustment_basis=AdjustmentBasis.TOTAL_RETURN,
             )
             bars = result.rows
-            if len(bars) < 2:
+            horizon = forecast.horizon_bars
+            if len(bars) <= horizon or bars[0].event_time != forecast.information_cutoff:
                 # The horizon has closed on the calendar but the data has not
                 # arrived. Leaving it unevaluated is correct; scoring it against
                 # a partial window would flatter or punish the model unfairly.
@@ -218,7 +198,9 @@ def evaluate_due_forecasts(limit: int = 500) -> dict:
                 continue
 
             base = float(bars[0].close)
-            final = float(bars[-1].close)
+            # Bar 0 is the last one the model saw, so the horizon ends at bar
+            # ``horizon`` -- not at the newest bar, which may be days later.
+            final = float(bars[horizon].close)
             if base <= 0 or final <= 0:
                 skipped += 1
                 continue
@@ -228,10 +210,11 @@ def evaluate_due_forecasts(limit: int = 500) -> dict:
                     session,
                     forecast,
                     realized_value=math.log(final / base),
-                    realized_at=bars[-1].event_time,
+                    realized_at=bars[horizon].event_time,
+                    bars_elapsed=horizon,
                     notes=(
-                        f"scored from {len(bars)} stored bars between "
-                        f"{bars[0].event_time.date()} and {bars[-1].event_time.date()}"
+                        f"scored over {horizon} bars, from "
+                        f"{bars[0].event_time.date()} to {bars[horizon].event_time.date()}"
                     ),
                 )
             except Exception as exc:

@@ -178,7 +178,8 @@ def limitations() -> dict:
     return {
         "data": [
             "Coverage is limited to instruments that have been ingested; this is "
-            "not a global universe.",
+            "not a global universe. POST /predictions adds any symbol a configured "
+            "source has.",
             "Macro series are stored without revision vintages unless FRED_API_KEY "
             "is configured, so historical macro analysis uses revised figures.",
             "No options, short-interest, positioning, flow or index-constituent "
@@ -198,9 +199,13 @@ def limitations() -> dict:
             "feature set; it has no established predictive value.",
         ],
         "forecasting": [
-            "No model in this build has demonstrated profitable predictive "
-            "performance. Several are reference baselines whose purpose is to be "
-            "beaten.",
+            "No model in this build has demonstrated profitable trading. Several "
+            "are reference baselines whose purpose is to be beaten.",
+            "The master predictor is tested on how far a price may move. It calls "
+            "a direction only where that passed testing, which today is volatility "
+            "indices. GET /predictions/record lists every result, failures included.",
+            "Forecasts use daily prices only: no news, earnings dates or economic "
+            "calendar.",
             "A forecast is a distribution under stated assumptions, not a "
             "prediction of what will happen.",
             "Walk-forward results use overlapping windows, so the effective "

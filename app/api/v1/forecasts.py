@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from dataclasses import replace
 
 from fastapi import APIRouter, Body, Depends, Query
 from pydantic import Field
@@ -15,15 +16,16 @@ from app.core.errors import UnsupportedError
 from app.db.models.enums import AdjustmentBasis
 from app.forecasting.base import (
     HORIZONS,
-    ForecastContext,
     all_models,
     get_model,
     model_registry_snapshot,
 )
 from app.forecasting.evaluation import WalkForwardConfig, walk_forward
+from app.forecasting.master.engine import MASTER
 from app.forecasting.store import forecast_history, get_forecast, store_forecast
 from app.pit.availability import AsOf
 from app.services.data_access import load_series, resolve_instrument
+from app.services.prediction_service import context_for
 
 router = APIRouter(prefix="/forecasts", tags=["forecasts"], dependencies=CommonGuards)
 
@@ -83,8 +85,8 @@ FORECAST_DISCLAIMER = (
     "A forecast is a probability distribution produced by a stated model under "
     "stated assumptions, not a prediction of what will happen. The interval "
     "matters more than the central estimate. No model here has demonstrated "
-    "profitable predictive performance, and several are reference baselines "
-    "whose purpose is to be beaten."
+    "profitable trading, and several are reference baselines whose purpose is "
+    "to be beaten."
 )
 
 
@@ -160,18 +162,7 @@ def create(
             f"{sum(g['expected_sessions'] for g in series.gaps)}_missing_sessions"
         )
 
-    context = ForecastContext(
-        timestamps=tuple(series.timestamps),
-        close=tuple(series.close),
-        high=tuple(series.high),
-        low=tuple(series.low),
-        volume=tuple(series.volume),
-        # The cutoff is the last observation, not "now": a model must not be
-        # credited with seeing a session that has not closed.
-        information_cutoff=series.timestamps[-1],
-        resolution="1d",
-        data_quality_flags=tuple(quality_flags),
-    )
+    context = replace(context_for(series), data_quality_flags=tuple(quality_flags))
 
     distribution = model.forecast(context, request.horizon)
     base_price = series.close[-1]
@@ -222,6 +213,15 @@ def create(
     )
 
 
+def _replay_note(model) -> list[str]:
+    if model.spec.key != MASTER.spec.key:
+        return []
+    return [
+        "The master predictor's weights were fitted once on many markets, up to their data "
+        "date, so this replay may flatter it. GET /predictions/record has its real test."
+    ]
+
+
 def _validation_for(series, model, horizon: str) -> dict:
     """Walk-forward this model on this instrument, against the random walk."""
     baseline = get_model("random_walk")
@@ -236,6 +236,9 @@ def _validation_for(series, model, horizon: str) -> dict:
             model,
             timestamps=series.timestamps,
             close=series.close,
+            high=series.high,
+            low=series.low,
+            extras=context_for(series).extras,
             config=config,
             baseline=None if model.spec.key == baseline.spec.key else baseline,
         )
@@ -251,7 +254,7 @@ def _validation_for(series, model, horizon: str) -> dict:
         "available": True,
         "metrics": result.metrics.as_dict(),
         "execution_assumptions": result.execution_assumptions,
-        "limitations": result.limitations,
+        "limitations": [*result.limitations, *_replay_note(model)],
         "scheme": "walk_forward",
         "note": (
             "These metrics come from forecasts made with the same information "
@@ -315,6 +318,9 @@ def compare(
                 model,
                 timestamps=series.timestamps,
                 close=series.close,
+                high=series.high,
+                low=series.low,
+                extras=context_for(series).extras,
                 config=config,
                 baseline=None if model.spec.key == baseline.spec.key else baseline,
             )
@@ -333,7 +339,7 @@ def compare(
             "available": True,
             "metrics": result.metrics.as_dict(),
             "execution_assumptions": result.execution_assumptions,
-            "limitations": result.limitations,
+            "limitations": [*result.limitations, *_replay_note(model)],
         })
 
     return CompareResponse(

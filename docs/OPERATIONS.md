@@ -61,8 +61,10 @@ a retried ingestion must not duplicate a bar or invent a revision.
 | `record_provider_health` | every 30 min | so `/data-sources` reports a measured state rather than an assumption |
 | `refresh_macro` | 12:15 UTC | re-fetches the curated macro set |
 
-The worker is optional. Without it the platform is read-only over whatever has
-been seeded, which is a legitimate deployment.
+Both the `worker` and the `scheduler` service must run for any of this to happen:
+the scheduler queues the work, the worker does it. Run exactly one scheduler.
+Without them the platform still answers; `POST /predictions` updates the prices it
+needs, but stored forecasts are never scored.
 
 `evaluate_due_forecasts` deliberately *skips* a forecast whose horizon has
 closed on the calendar but whose data has not arrived. Scoring against a
@@ -125,6 +127,6 @@ Stated rather than discovered later:
   collector would need.
 - Secrets come from the environment. A real deployment should use a secret
   manager.
-- The incremental refresh covers recent sessions only. If a provider silently
-  back-adjusts a historical series, nothing currently schedules the full
-  re-fetch that would detect it as a revision.
+- The incremental refresh covers recent sessions only. When an adjusted bar in
+  that window has changed, as after a dividend or split, the whole adjusted
+  history is fetched again. A provider changing only older bars goes unnoticed.

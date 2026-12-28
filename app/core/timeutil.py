@@ -108,6 +108,7 @@ class TradingCalendar:
         holidays: frozenset[dt.date] = frozenset(),
         early_closes: dict[dt.date, dt.time] | None = None,
         coverage_note: str = "",
+        weekdays: frozenset[int] = frozenset(range(5)),
     ) -> None:
         self.name = name
         self.timezone = timezone
@@ -117,9 +118,10 @@ class TradingCalendar:
         self.holidays = holidays
         self.early_closes = early_closes or {}
         self.coverage_note = coverage_note
+        self.weekdays = weekdays
 
     def is_trading_day(self, day: dt.date) -> bool:
-        return day.weekday() < 5 and day not in self.holidays
+        return day.weekday() in self.weekdays and day not in self.holidays
 
     def session(self, day: dt.date) -> TradingSession | None:
         if not self.is_trading_day(day):

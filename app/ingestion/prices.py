@@ -23,14 +23,16 @@ import decimal
 import hashlib
 import uuid
 from dataclasses import dataclass, field
+from functools import partial
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.calendars import get_calendar
 from app.core.logging import get_logger
 from app.core.timeutil import now_utc
 from app.db.models.enums import (
+    AdjustmentBasis,
     DataClassification,
     JobStatus,
 )
@@ -319,10 +321,8 @@ def ingest_bar_batch(
 def _count_bars(
     session: Session, instrument_id: uuid.UUID, data_source_id: uuid.UUID, batch: BarBatch
 ) -> int:
-    from sqlalchemy import func as sa_func
-
     return session.execute(
-        select(sa_func.count())
+        select(func.count())
         .select_from(PriceBar)
         .where(
             PriceBar.instrument_id == instrument_id,
@@ -450,17 +450,34 @@ def incremental_update(
         else last - dt.timedelta(days=overlap_days)
     )
 
-    return backfill_prices(
+    fetch = partial(
+        backfill_prices,
         session,
         provider=provider,
         data_source=data_source,
         instrument=instrument,
         provider_symbol=provider_symbol,
-        start=start,
         end=end,
         resolution=resolution,
         adjustment_basis=adjustment_basis,
     )
+    report = fetch(start=start)
+    if last is None or adjustment_basis == AdjustmentBasis.RAW or not report.bars_revised:
+        return report
+
+    # An adjusted bar changed. A dividend or split rescales every earlier
+    # adjusted price too, so keeping the old ones would leave a false jump --
+    # half the price, for a 2:1 split -- where the refreshed window begins.
+    first = session.execute(
+        select(func.min(PriceBar.event_time)).where(
+            PriceBar.instrument_id == instrument.id,
+            PriceBar.resolution == resolution,
+            PriceBar.adjustment_basis == adjustment_basis,
+            PriceBar.data_source_id == data_source.id,
+        )
+    ).scalar_one()
+    _merge(report, fetch(start=first - dt.timedelta(days=1)))
+    return report
 
 
 def _chunks(

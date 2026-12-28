@@ -36,6 +36,7 @@ import math
 import statistics
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from scipy import stats as scipy_stats
@@ -434,23 +435,24 @@ def walk_forward(
     volume: Sequence[float | None] | None = None,
     regime_fn: Callable[[Sequence[float]], str | None] | None = None,
     baseline: Forecaster | None = None,
+    extras: dict[str, Any] | None = None,
 ) -> WalkForwardResult:
     """Evaluate a model chronologically, out of sample.
 
-    At each step the model sees only ``close[:i]`` and is scored against
-    ``close[i + horizon]``. The context's ``information_cutoff`` is set to the
-    last visible timestamp and the model's own ``check_context`` raises if it
-    is ever handed data past it -- so a leak fails the run rather than
-    producing a flattering number.
+    At each step the model sees only ``close[:i]``, whose last bar is ``i - 1``,
+    and is scored against the bar ``horizon`` later, ``close[i - 1 + horizon]``.
+    The context's ``information_cutoff`` is set to the last visible timestamp and
+    the model's own ``check_context`` raises if it is ever handed data past it --
+    so a leak fails the run rather than producing a flattering number.
     """
     n = len(close)
     horizon_bars = HORIZONS[config.horizon_label]
-    if n < config.min_train_bars + horizon_bars + 1:
+    if n < config.min_train_bars + horizon_bars:
         raise InsufficientDataError(
             f"walk-forward over a {config.horizon_label} horizon needs at least "
-            f"{config.min_train_bars + horizon_bars + 1} bars but received {n}",
+            f"{config.min_train_bars + horizon_bars} bars but received {n}",
             details={
-                "required": config.min_train_bars + horizon_bars + 1,
+                "required": config.min_train_bars + horizon_bars,
                 "available": n,
             },
         )
@@ -460,7 +462,7 @@ def walk_forward(
     skipped: list[str] = []
 
     i = config.min_train_bars
-    while i + horizon_bars < n:
+    while i - 1 + horizon_bars < n:
         if config.max_forecasts is not None and len(scored) >= config.max_forecasts:
             break
 
@@ -472,11 +474,13 @@ def walk_forward(
             high=tuple(float(h) for h in high[:i]) if high else (),
             low=tuple(float(x) for x in low[:i]) if low else (),
             volume=tuple(volume[:i]) if volume else (),
+            extras=dict(extras or {}),
             # The contract that makes this out-of-sample: nothing past here.
             information_cutoff=train_ts[-1],
         )
 
-        realised = math.log(float(close[i + horizon_bars]) / float(close[i - 1]))
+        end = i - 1 + horizon_bars
+        realised = math.log(float(close[end]) / float(close[i - 1]))
         regime = regime_fn(train_close) if regime_fn else None
 
         try:
@@ -491,7 +495,7 @@ def walk_forward(
                 distribution,
                 realised,
                 information_cutoff=train_ts[-1],
-                resolved_at=timestamps[i + horizon_bars],
+                resolved_at=timestamps[end],
                 regime_label=regime,
             )
         )
@@ -507,7 +511,7 @@ def walk_forward(
                         base_dist,
                         realised,
                         information_cutoff=train_ts[-1],
-                        resolved_at=timestamps[i + horizon_bars],
+                        resolved_at=timestamps[end],
                         regime_label=regime,
                     )
                 )

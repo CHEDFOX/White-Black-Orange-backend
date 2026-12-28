@@ -319,3 +319,37 @@ class TestFredContract:
         assert fred.capabilities.supports_point_in_time == fred.has_vintages
         if not fred.has_vintages:
             assert any("FRED_API_KEY" in c for c in fred.capabilities.caveats)
+
+
+class TestOpenData:
+    """The key-free sources behind crypto, currencies, indices and energy."""
+
+    @pytest.mark.parametrize(
+        ("key", "symbol", "kind"),
+        [
+            ("binance", "BTC", InstrumentType.CRYPTO),
+            ("ecb", "USDINR", InstrumentType.CURRENCY),
+            ("cboe", "VIX", InstrumentType.INDEX),
+            ("cboe", "SPX", InstrumentType.INDEX),
+            ("eia", "BRENT", InstrumentType.COMMODITY),
+            ("eia", "NATGAS", InstrumentType.COMMODITY),
+        ],
+    )
+    def test_each_source_still_serves_a_year_of_daily_bars(self, key, symbol, kind):
+        from app.providers.registry import get_provider
+
+        provider = get_provider(key)
+        found = provider.resolve_instrument(symbol)
+        assert found is not None
+        assert found.instrument_type == kind
+        end = dt.datetime.now(UTC)
+        batch = provider.fetch_bars(
+            ProviderFetchRequest(symbol=symbol, start=end - dt.timedelta(days=365), end=end)
+        )
+        assert len(batch.bars) > 200
+        assert end - batch.bars[-1].event_time < dt.timedelta(days=15)
+        for bar in batch.bars:
+            assert 0 < bar.low <= min(bar.open, bar.close) <= max(bar.open, bar.close) <= bar.high
+            assert bar.bar_close_time <= end
+        stamps = [bar.event_time for bar in batch.bars]
+        assert stamps == sorted(set(stamps))

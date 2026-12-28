@@ -1,8 +1,9 @@
 # Local development stack.
 #
-# `docker compose up` brings up PostgreSQL, Redis, the API and a worker. The
-# API waits for a healthy database rather than racing it, and migrations run in
-# a one-shot service so two API replicas cannot apply them concurrently.
+# `docker compose up` brings up PostgreSQL, Redis, the API, a worker and its
+# scheduler. The API waits for a healthy database rather than racing it, and
+# migrations run in a one-shot service so two API replicas cannot apply them
+# concurrently.
 
 name: stock-intelligence
 
@@ -79,6 +80,25 @@ services:
   worker:
     build: .
     command: ["celery", "-A", "app.jobs.celery_app", "worker", "--loglevel=info"]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/sip
+      REDIS_URL: redis://redis:6379/0
+      EODHD_API_KEY: ${EODHD_API_KEY:-demo}
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-StockIntelligencePlatform/0.1 (set SEC_USER_AGENT)}
+      FRED_API_KEY: ${FRED_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # Queues the nightly refresh and the scoring of due forecasts. Run exactly one:
+  # two schedulers would queue everything twice.
+  scheduler:
+    build: .
+    command: ["celery", "-A", "app.jobs.celery_app", "beat", "--loglevel=info", "--schedule=/tmp/celerybeat-schedule"]
     environment:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/sip
       REDIS_URL: redis://redis:6379/0

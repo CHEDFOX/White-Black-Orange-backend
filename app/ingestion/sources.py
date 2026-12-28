@@ -78,6 +78,7 @@ def register_all_known_sources(session: Session) -> dict[str, DataSource]:
     from app.providers.eodhd import CAPABILITIES as EODHD
     from app.providers.fixture import CAPABILITIES as FIXTURE
     from app.providers.fred import _capabilities as fred_caps
+    from app.providers.open_data import OPEN_DATA_PROVIDERS
     from app.providers.sec_edgar import CAPABILITIES as SEC
     from app.providers.yahoo import CAPABILITIES as YAHOO
 
@@ -90,4 +91,9 @@ def register_all_known_sources(session: Session) -> dict[str, DataSource]:
         session, FIXTURE, kind="synthetic", classification=DataClassification.SYNTHETIC,
         priority=900,
     )
+    for adapter in OPEN_DATA_PROVIDERS:
+        caps = adapter.capabilities
+        out[caps.provider_key] = upsert_data_source(
+            session, caps, kind="market_data", priority=20
+        )
     return out

@@ -94,6 +94,19 @@ verified against real data or a real database — not merely scaffolded.
 | Automated backups | deployment-specific; policy documented |
 | Broader market coverage | limited by provider contracts, not by code |
 
+## Milestone 8 — Master predictor ✅
+
+| Item | Status |
+|---|---|
+| One predictor for six markets, four horizons | done |
+| Walk-forward before 2024, then one locked exam on 2024-2026 | done, see [PREDICTOR.md](PREDICTOR.md) |
+| Evidence gate: no call without passing both | done |
+| Crypto, currency, index and energy prices without a key | done, 4 adapters |
+| Any symbol on demand | done, `POST /predictions` |
+| Ranking stocks against each other | tested, **failed the exam**, left out |
+| News, earnings dates, economic calendar | not done |
+| Live record long enough to judge | needs months of stored forecasts |
+
 ## Frontend ✅
 
 | Item | Status |
@@ -116,8 +129,8 @@ verified against real data or a real database — not merely scaffolded.
 - **News ingestion and sentiment.** The schema (articles, entity links,
   extracted claims with verbatim passages) exists. No provider is configured,
   so no sentiment is computed and no claim about investor psychology is made.
-- **Nonlinear ML models.** No evidence yet that nonlinearity helps on this
-  data. Adding PyTorch before the evidence would be complexity substituting
+- **Nonlinear ML models.** Gradient boosting was tried for the master predictor
+  and was no better than a linear fit. Adding PyTorch before the evidence would be complexity substituting
   for performance.
 - **Live streaming.** No licensed real-time feed; the quote endpoint is
   explicitly the last stored close rather than a live price.

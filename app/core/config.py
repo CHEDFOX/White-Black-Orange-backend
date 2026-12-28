@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # --- market data providers ----------------------------------------------
     # Comma-separated, highest priority first. Only providers whose credential
     # requirements are satisfied are activated at runtime.
-    market_data_providers: str = "eodhd,yahoo_chart"
+    market_data_providers: str = "eodhd,binance,ecb,cboe,eia,yahoo_chart"
     provider_request_timeout_seconds: float = 20.0
     provider_max_retries: int = 3
     provider_backoff_base_seconds: float = 0.5

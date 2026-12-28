@@ -22,7 +22,7 @@ from app.db.models.enums import AdjustmentBasis
 from app.db.session import session_scope
 from app.ingestion.corporate_actions import ingest_corporate_actions
 from app.ingestion.fundamentals import ingest_company_fundamentals
-from app.ingestion.instruments import register_instrument, upsert_issuer
+from app.ingestion.instruments import issuer_from_metadata, register_instrument
 from app.ingestion.macro import ingest_curated_series
 from app.ingestion.prices import backfill_prices
 from app.ingestion.sources import register_all_known_sources
@@ -44,20 +44,7 @@ def seed_instrument(session, provider: EodhdProvider, source, symbol: str, years
         summary["error"] = "could not be resolved by the provider"
         return summary
 
-    raw = resolved.raw or {}
-    issuer = None
-    if raw.get("cik") or raw.get("sector"):
-        issuer = upsert_issuer(
-            session,
-            name=resolved.name,
-            cik=(raw.get("cik") or None),
-            sector=raw.get("sector"),
-            industry=raw.get("industry"),
-            country=resolved.country,
-            website=raw.get("website"),
-            description=(raw.get("description") or None),
-        )
-
+    issuer = issuer_from_metadata(session, resolved)
     instrument = register_instrument(session, resolved, source, issuer=issuer)
     summary["instrument_id"] = str(instrument.id)
     summary["name"] = instrument.name

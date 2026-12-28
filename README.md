@@ -84,6 +84,10 @@ curl -s "localhost:8000/api/v1/analysis/AAPL/past?start=2022-01-01T00:00:00Z&end
 curl -s "localhost:8000/api/v1/forecasts/AAPL/compare?horizon=1mo" \
   | jq '.results[] | select(.available) | {model: .model_key, skill: .metrics.skill_vs_baseline}'
 
+# Predict anything: crypto, currencies, VIX, oil, stocks
+curl -s -X POST localhost:8000/api/v1/predictions -H 'content-type: application/json' \
+  -d '{"symbol": "BTC"}' | jq '{summary, price, price_date}'
+
 # An evidence-linked report
 curl -s "localhost:8000/api/v1/reports/AAPL/historical?start=2022-01-01T00:00:00Z&end=2022-12-31T00:00:00Z" \
   | jq '{summary, claims: .claim_kind_counts, key: .reproduction_key}'
@@ -102,6 +106,7 @@ python -m scripts.smoke_api
 | **EODHD** | prices, splits, dividends, fundamentals | prices yes, fundamentals no | none (`demo`) or `EODHD_API_KEY` |
 | **SEC EDGAR** | fundamentals, filings, 10.4k instrument universe | **yes, genuinely** | none; `SEC_USER_AGENT` required |
 | **FRED** | 12 macro series | **only with `FRED_API_KEY`** | none, or a free key |
+| **Binance, ECB, Cboe, EIA** | crypto, currencies, VIX and US indices, oil and gas | prices yes | none |
 | **Yahoo** | prices | no | none; unofficial, fallback only |
 | **fixture** | synthetic prices | yes | tests only, never served |
 
@@ -109,7 +114,7 @@ Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ## API
 
-29 endpoints at `/api/v1`, documented at `/docs`.
+33 endpoints at `/api/v1`, documented at `/docs`.
 
 | Group | Endpoints |
 |---|---|
@@ -117,6 +122,7 @@ Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 | Market data | candles (with one-directional aggregation), latest stored close |
 | Analysis | past, present, statistical, fundamentals, risk, bubble, trade-structure, custom |
 | Forecasts | models, horizons, create, compare, history, single record |
+| Predictions | predict any symbol, predict a stored one, track record |
 | Reports | historical, current |
 | System | health, methods, data-sources, limitations |
 | Watchlists | CRUD |
@@ -128,6 +134,7 @@ Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | module layout, data flow, the four clocks, why Decimal |
 | [POINT_IN_TIME.md](docs/POINT_IN_TIME.md) | how each leak is prevented, and where it does not hold |
 | [DATA_SOURCES.md](docs/DATA_SOURCES.md) | providers, licensing, what is not ingested |
+| [PREDICTOR.md](docs/PREDICTOR.md) | the master predictor: what it can do, how it was tested, what failed |
 | [LIMITATIONS.md](docs/LIMITATIONS.md) | what the platform does not know |
 | [OPERATIONS.md](docs/OPERATIONS.md) | running it, scheduled jobs, CI, backups |
 | [TASKS.md](docs/TASKS.md) | milestone tracker, honest status |
@@ -135,8 +142,8 @@ Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 ## Tests
 
 ```bash
-pytest                   # 354 tests: unit + database, no network
-pytest -m network        # 18 live provider contract tests
+pytest                   # 455 tests: unit + database, no network
+pytest -m network        # 24 live provider contract tests
 pytest -m database       # the PostgreSQL-backed subset
 ```
 

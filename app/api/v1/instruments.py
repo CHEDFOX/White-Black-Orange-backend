@@ -103,8 +103,8 @@ def search(
     if not results:
         note = (
             f"No registered instrument matches {q!r}. The registry only contains "
-            "instruments that have been ingested; use the ingestion scripts to add "
-            "one, or check the spelling and venue."
+            "instruments that have been ingested; POST /predictions with the symbol "
+            "adds one, or check the spelling and venue."
         )
     return SearchResponse(
         query=q,

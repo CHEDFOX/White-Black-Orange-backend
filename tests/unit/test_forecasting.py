@@ -430,6 +430,21 @@ class TestSkillScore:
 
 
 class TestWalkForward:
+    def test_the_outcome_is_exactly_one_horizon_after_the_last_visible_bar(self):
+        """An off-by-one here scores a five-day forecast on six days of movement."""
+        closes = [100.0 * 1.01**i for i in range(300)]
+        stamps = [dt.datetime(2020, 1, 1, tzinfo=UTC) + dt.timedelta(days=i) for i in range(300)]
+        for horizon in ("1d", "5d"):
+            result = walk_forward(
+                get_model("random_walk"), timestamps=stamps, close=closes,
+                config=WalkForwardConfig(min_train_bars=290, step_bars=1, horizon_label=horizon),
+            )
+            bars = HORIZONS[horizon]
+            assert len(result.scored) == 300 - 290 - bars + 1
+            for scored in result.scored:
+                assert scored.outcome == pytest.approx(bars * math.log(1.01))
+                assert scored.resolved_at - scored.information_cutoff == dt.timedelta(days=bars)
+
     def test_walk_forward_produces_out_of_sample_forecasts(self):
         closes = walk_series(800, seed=21)
         ts = [dt.datetime(2020, 1, 1, tzinfo=UTC) + dt.timedelta(days=i) for i in range(800)]

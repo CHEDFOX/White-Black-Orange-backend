@@ -11,6 +11,8 @@ from __future__ import annotations
 import datetime as dt
 from functools import lru_cache
 
+from dateutil.easter import easter
+
 from app.core.logging import get_logger
 from app.core.timeutil import TradingCalendar
 
@@ -30,7 +32,15 @@ _EXCHANGE_SPECS: dict[str, tuple[str | None, str, dt.time, dt.time]] = {
     "XSWX": ("SIX", "Europe/Zurich", dt.time(9, 0), dt.time(17, 30)),
     "XTSE": ("TSX", "America/Toronto", dt.time(9, 30), dt.time(16, 0)),
     "XASX": ("ASX", "Australia/Sydney", dt.time(10, 0), dt.time(16, 0)),
+    "XNSE": ("XNSE", "Asia/Kolkata", dt.time(9, 15), dt.time(15, 30)),
+    "XBOM": ("XBOM", "Asia/Kolkata", dt.time(9, 15), dt.time(15, 30)),
+    "XCBO": ("NYSE", "America/New_York", dt.time(9, 30), dt.time(16, 15)),
+    # US spot energy prices are assessed on New York business days.
+    "EIA": ("NYSE", "America/New_York", dt.time(9, 0), dt.time(16, 0)),
 }
+
+# Venues that never close: a bar is one UTC day, weekends included.
+ALWAYS_OPEN = frozenset({"BINANCE", "CC"})
 
 DEFAULT_EXCHANGE = "XNYS"
 
@@ -70,9 +80,38 @@ def _load_curated_holidays(
     return frozenset(holidays), early
 
 
+def _euro_holidays() -> frozenset[dt.date]:
+    """Days the euro settlement system is closed, by rule rather than by list."""
+    out: set[dt.date] = set()
+    for year in range(_HOLIDAY_RANGE[0].year, _HOLIDAY_RANGE[1].year + 1):
+        sunday = easter(year)
+        out |= {sunday - dt.timedelta(days=2), sunday + dt.timedelta(days=1)}
+        out |= {dt.date(year, m, d) for m, d in ((1, 1), (5, 1), (12, 25), (12, 26))}
+    return frozenset(out)
+
+
 @lru_cache(maxsize=64)
 def get_calendar(exchange: str | None) -> TradingCalendar:
     code = (exchange or DEFAULT_EXCHANGE).upper()
+    if code in ALWAYS_OPEN:
+        return TradingCalendar(
+            name=code,
+            timezone="UTC",
+            open_time=dt.time(0, 0),
+            close_time=dt.time(23, 59, 59),
+            weekdays=frozenset(range(7)),
+            coverage_note=f"{code} trades every day; each bar is one UTC day.",
+        )
+    if code == "ECB":
+        return TradingCalendar(
+            name=code,
+            timezone="Europe/Berlin",
+            # Rates are set at 14:15 and published around 16:00 local time.
+            open_time=dt.time(14, 15),
+            close_time=dt.time(16, 0),
+            holidays=_euro_holidays(),
+            coverage_note="Euro settlement days, on which the ECB publishes reference rates.",
+        )
     spec = _EXCHANGE_SPECS.get(code)
     if spec is None:
         log.info("calendar_unknown_exchange", exchange=code)

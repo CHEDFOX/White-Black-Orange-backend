@@ -53,6 +53,7 @@ def _bootstrap() -> None:
     from app.providers.eodhd import EodhdProvider
     from app.providers.fixture import CAPABILITIES as FIXTURE_CAPS
     from app.providers.fixture import FixtureProvider
+    from app.providers.open_data import OPEN_DATA_PROVIDERS
     from app.providers.yahoo import CAPABILITIES as YAHOO_CAPS
     from app.providers.yahoo import YahooChartProvider
 
@@ -75,6 +76,8 @@ def _bootstrap() -> None:
         ),
     )
     register_provider("fixture", FixtureProvider, FIXTURE_CAPS)
+    for adapter in OPEN_DATA_PROVIDERS:
+        register_provider(adapter.capabilities.provider_key, adapter, adapter.capabilities)
 
 
 def known_provider_keys() -> list[str]:

@@ -106,6 +106,13 @@ def price_bars_as_of(
             PriceBar.adjustment_basis,
             PriceBar.event_time,
         ),
+        scope=(
+            PriceBar.instrument_id == instrument_id,
+            PriceBar.resolution == resolution,
+            PriceBar.adjustment_basis == adjustment_basis,
+            PriceBar.event_time <= effective_end,
+            *((PriceBar.event_time >= start,) if start is not None else ()),
+        ),
         production_only=production_only,
     ).order_by(PriceBar.event_time)
     if limit is not None:
@@ -161,6 +168,7 @@ def financial_facts_as_of(
             FinancialFact.concept,
             FinancialFact.fiscal_period_id,
         ),
+        scope=(FinancialFact.issuer_id == issuer_id,),
         production_only=production_only,
     ).order_by(FinancialFact.concept, FinancialFact.event_time)
 
@@ -221,6 +229,7 @@ def macro_observations_as_of(
         EconomicObservation,
         as_of,
         partition_by=(EconomicObservation.series_id, EconomicObservation.event_time),
+        scope=(EconomicObservation.series_id == series.id,),
     ).order_by(EconomicObservation.event_time)
 
     rows = list(session.execute(stmt).scalars().all())

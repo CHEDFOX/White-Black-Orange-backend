@@ -103,6 +103,25 @@ def upsert_issuer(
     return existing
 
 
+def issuer_from_metadata(
+    session: Session, provider_instrument: ProviderInstrument
+) -> Issuer | None:
+    """The issuing company, when the provider said enough to identify one."""
+    raw = provider_instrument.raw or {}
+    if not (raw.get("cik") or raw.get("sector")):
+        return None
+    return upsert_issuer(
+        session,
+        name=provider_instrument.name,
+        cik=raw.get("cik") or None,
+        sector=raw.get("sector"),
+        industry=raw.get("industry"),
+        country=provider_instrument.country,
+        website=raw.get("website"),
+        description=raw.get("description") or None,
+    )
+
+
 def register_instrument(
     session: Session,
     provider_instrument: ProviderInstrument,

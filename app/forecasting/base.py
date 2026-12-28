@@ -202,6 +202,11 @@ class Forecaster(abc.ABC):
         instant must be a wall-clock time an evaluator can wait for.
         """
         bars = HORIZONS[horizon]
+        if context.trading_days_per_year > 300:
+            # Trades at weekends: one bar is one calendar day.
+            last = context.timestamps[-1] if context.timestamps else context.information_cutoff
+            assert last is not None
+            return last + dt.timedelta(days=bars + 1)
         last = context.timestamps[-1] if context.timestamps else context.information_cutoff
         assert last is not None
         calendar_days = math.ceil(bars * 7 / 5) + 1
@@ -246,6 +251,7 @@ def _ensure_models_loaded() -> None:
         return
     _MODELS_LOADED = True
     from app.forecasting import baselines  # noqa: F401
+    from app.forecasting.master import engine  # noqa: F401
 
 
 def model_registry_snapshot() -> list[dict]:

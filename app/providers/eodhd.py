@@ -82,6 +82,8 @@ _SUFFIX_TO_MIC: dict[str, str] = {
     "AU": "XASX",
     "HK": "XHKG",
     "TSE": "XTKS",
+    "NSE": "XNSE",
+    "BSE": "XBOM",
 }
 
 _SUFFIX_TO_TYPE: dict[str, str] = {
@@ -103,6 +105,8 @@ _SUFFIX_CURRENCY: dict[str, str] = {
     "AU": "AUD",
     "HK": "HKD",
     "TSE": "JPY",
+    "NSE": "INR",
+    "BSE": "INR",
     "CC": "USD",
     "FOREX": "USD",
 }

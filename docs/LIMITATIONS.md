@@ -8,8 +8,14 @@ The ordering is deliberate: the things most likely to mislead come first.
 
 ## Forecasting
 
-**No model here has demonstrated profitable predictive performance.** Five
-models are registered and every one is a baseline. Three (`random_walk`,
+**No model here has demonstrated profitable trading.** The `master` predictor
+beats the random walk on *how far* a price may move, usually by half a percent
+to three percent, and not at every horizon. On *which way*, only its volatility-index calls passed testing;
+elsewhere it gives odds and no call. It sees daily prices only, so it cannot
+know about earnings, rate decisions or news. [PREDICTOR.md](PREDICTOR.md) has
+the full record, failures included.
+
+The other five models are baselines. Three (`random_walk`,
 `ewma_volatility`, `student_t`) have zero drift by construction and make no
 directional call at all; their value is as a benchmark and as a risk-interval
 estimate. `historical_drift` exists to demonstrate why extrapolating a sample
@@ -36,7 +42,8 @@ months, and each model warns when used there.
 ## Data
 
 **Coverage is what has been ingested, not a global universe.** Five instruments
-in the seeded state. `GET /instruments` is the honest answer to "what can I
+in the seeded state; `POST /predictions` adds any other symbol a configured
+source has. `GET /instruments` is the honest answer to "what can I
 analyse here?"
 
 **Macro series carry no revision vintages** without a `FRED_API_KEY`, so
@@ -56,6 +63,10 @@ investor psychology is made.
 **Intraday depth depends entirely on the configured provider.** The seeded
 state holds daily bars only, and a request for minute bars is refused with an
 explanation rather than approximated from daily data.
+
+**Free sources have edges.** Crypto is one venue's price in USDT, stored as
+dollars. ECB rates are one fixing a day. Oil and gas arrive several days late.
+Cboe index levels leave out dividends.
 
 **Bar availability uses a documented lag assumption**, not a measured feed
 latency. For a strategy sensitive to seconds, that assumption is too coarse.

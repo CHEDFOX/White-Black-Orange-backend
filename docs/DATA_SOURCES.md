@@ -91,6 +91,20 @@ why it is listed second.
 ahead of `yahoo_chart` in `MARKET_DATA_PROVIDERS`; the analysis engines do not
 change.
 
+## Key-free daily sources — crypto, currencies, indices, energy
+
+`app/providers/open_data.py`. Daily bars only.
+
+| Key | Serves | Terms |
+|---|---|---|
+| `binance` | crypto against USDT | Binance's terms of use |
+| `ecb` | pairs among about 30 currencies | free to reuse, naming the ECB |
+| `cboe` | VIX, GVZ, OVX, SPX, DJX, RUT | **showing it to other people needs a Cboe licence** |
+| `eia` | Brent, WTI, Henry Hub gas | public domain, read from a GitHub mirror |
+
+Before putting any of this, or EODHD's data, in front of users, check that
+source's licence for display. `GET /data-sources` carries the summary of each.
+
 ## Fixture provider — tests only
 
 Deterministic synthetic data from a seeded PRNG, with injectable gaps,

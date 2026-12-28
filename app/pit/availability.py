@@ -130,8 +130,15 @@ def latest_revision_subquery(
     as_of: AsOf,
     *,
     partition_by: tuple[Any, ...],
+    scope: tuple[Any, ...] = (),
 ) -> Select:
     """Select the newest visible revision per ``partition_by`` group.
+
+    ``scope`` repeats the caller's own filters on partition columns. Without it
+    the window ranks every row in the table -- every other instrument included
+    -- to answer a question about one, and reads slow down as the platform
+    grows. It must only name ``partition_by`` columns: anything else could drop
+    the newest revision and let an older one win.
 
     Implemented with a window function rather than a correlated subquery
     because the latter degrades badly once a series has millions of rows and
@@ -147,7 +154,7 @@ def latest_revision_subquery(
             )
             .label("rn"),
         )
-        .where(visible_at(model, as_of))
+        .where(visible_at(model, as_of), *scope)
         .subquery()
     )
     return select(ranked.c.row_id).where(ranked.c.rn == 1)
@@ -159,18 +166,22 @@ def apply_pit(
     as_of: AsOf,
     *,
     partition_by: tuple[Any, ...] | None = None,
+    scope: tuple[Any, ...] = (),
     production_only: bool = True,
 ) -> Select:
     """Add point-in-time filtering to a query.
 
     When ``partition_by`` is given, only the newest visible revision per group
-    survives. Omit it only for tables whose rows are never revised.
+    survives. Omit it only for tables whose rows are never revised. ``scope`` is
+    explained on :func:`latest_revision_subquery`.
     """
     stmt = stmt.where(visible_at(model, as_of))
     if production_only:
         stmt = stmt.where(exclude_synthetic(model))
     if partition_by:
-        newest = latest_revision_subquery(model, as_of, partition_by=partition_by)
+        newest = latest_revision_subquery(
+            model, as_of, partition_by=partition_by, scope=scope
+        )
         stmt = stmt.where(model.id.in_(newest))
     return stmt
 
