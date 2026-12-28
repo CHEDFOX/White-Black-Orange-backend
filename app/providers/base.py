@@ -100,6 +100,8 @@ class ProviderInstrument:
     isin: str | None = None
     figi: str | None = None
     first_trade_date: dt.date | None = None
+    # When it last changed hands, from sources that keep answering for the dead.
+    last_traded: dt.datetime | None = None
     raw: dict | None = None
 
 
@@ -133,7 +135,12 @@ class ProviderQuote:
     ask_size: decimal.Decimal | None = None
     last: decimal.Decimal | None = None
     is_delayed: bool = True
+    # As the source publishes it; None when it does not say.
     delay_minutes: int | None = None
+    # The day so far, stamped like the finished daily bar it will become.
+    day: ProviderBar | None = None
+    previous_close: decimal.Decimal | None = None
+    market_open: bool | None = None
     raw: dict | None = None
 
 

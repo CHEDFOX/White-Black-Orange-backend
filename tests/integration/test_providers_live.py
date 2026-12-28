@@ -328,6 +328,8 @@ class TestOpenData:
         ("key", "symbol", "kind"),
         [
             ("binance", "BTC", InstrumentType.CRYPTO),
+            ("upstox", "RELIANCE.NS", InstrumentType.EQUITY),
+            ("upstox", "NSEI", InstrumentType.INDEX),
             ("okx_spot", "HYPE", InstrumentType.CRYPTO),
             ("coingecko", "USDT", InstrumentType.CRYPTO),
             ("ecb", "USDINR", InstrumentType.CURRENCY),

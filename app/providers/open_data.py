@@ -45,6 +45,7 @@ from app.providers.base import (
     ProviderCapabilities,
     ProviderFetchRequest,
     ProviderInstrument,
+    ProviderQuote,
 )
 from app.providers.http import ProviderHttpClient
 
@@ -270,6 +271,27 @@ def _still_traded(opened: list) -> bool:
     return any(int(at) >= week_ago for at in opened)
 
 
+def _coin_quote(days: list) -> ProviderQuote | None:
+    """The price now, from yesterday's bar and today's: opening time, OHLC, volume."""
+    now = now_utc()
+    if not days or int(days[-1][0]) != _milliseconds(now.date()):
+        return None  # Not traded today, so its last price is not a live one.
+    opened, (open_, high, low, last) = days[-1][0], (_number(v) for v in days[-1][1:5])
+    if not (open_ and high and low and last):
+        return None
+    starts = dt.datetime.fromtimestamp(int(opened) / 1000, tz=UTC)
+    return ProviderQuote(
+        event_time=now, currency="USD", last=last, is_delayed=False, delay_minutes=0,
+        previous_close=_number(days[-2][4]) if len(days) > 1 else None,
+        market_open=True,
+        day=ProviderBar(
+            event_time=starts, bar_close_time=starts + dt.timedelta(days=1),
+            open=open_, high=high, low=low, close=last, volume=_number(days[-1][5]),
+            currency="USD", resolution="1d", is_partial=True,
+        ),
+    )
+
+
 def _coin_instrument(
     coin: str, provider_symbol: str, name: str, venue: str, venue_name: str,
     kind: str = InstrumentType.CRYPTO,
@@ -334,6 +356,13 @@ class BinanceProvider(_DailyProvider):
         page = response.json()
         return bool(page) and page[0][0] <= _milliseconds(day)
 
+    def fetch_quote(self, symbol: str) -> ProviderQuote | None:
+        response = self._client.get(
+            self._KLINES, params={"symbol": symbol, "interval": "1d", "limit": 2}
+        )
+        self._check(response)
+        return _coin_quote([item[:6] for item in response.json()])
+
     def _check(self, response) -> None:
         if response.status_code != 200:
             raise ProviderError(
@@ -374,10 +403,12 @@ class OkxSpotProvider(_DailyProvider):
     _CANDLES = "/api/v5/market/history-candles"
     _UNKNOWN = "51001"
 
-    def _page(self, pair: str, **params: str) -> list[list[str]] | None:
+    def _page(
+        self, pair: str, path: str = _CANDLES, **params: str
+    ) -> list[list[str]] | None:
         """Newest first; None when OKX does not trade the pair."""
         response = self._client.get(
-            self._CANDLES, params={"instId": pair, "bar": "1Dutc", "limit": "100", **params}
+            path, params={"instId": pair, "bar": "1Dutc", "limit": "100", **params}
         )
         try:
             reply = response.json()
@@ -405,6 +436,11 @@ class OkxSpotProvider(_DailyProvider):
 
     def reaches(self, symbol: str, day: dt.date) -> bool:
         return bool(self._page(symbol, limit="1", after=str(_milliseconds(day))))
+
+    def fetch_quote(self, symbol: str) -> ProviderQuote | None:
+        # Newest first, and only this path has the day in progress.
+        page = self._page(symbol, path="/api/v5/market/candles", limit="2") or []
+        return _coin_quote([item[:6] for item in reversed(page)])
 
     def _rows(self, symbol: str, start: dt.date, end: dt.date) -> list[Row]:
         cursor = _milliseconds(end + dt.timedelta(days=1))
@@ -477,6 +513,18 @@ class CoinGeckoProvider(_DailyProvider):
         )
         self._known[symbol] = self._known[out.provider_symbol] = out
         return out
+
+    def fetch_quote(self, symbol: str) -> ProviderQuote | None:
+        row = self._checked(self._client.get("/api/v3/simple/price", params={
+            "ids": symbol, "vs_currencies": "usd", "include_last_updated_at": "true",
+        })).get(symbol) or {}
+        price = _number(repr(row.get("usd")))
+        if price is None or not row.get("last_updated_at"):
+            return None
+        return ProviderQuote(
+            event_time=dt.datetime.fromtimestamp(row["last_updated_at"], tz=UTC),
+            currency="USD", last=price, is_delayed=False, delay_minutes=0, market_open=True,
+        )
 
     def _rows(self, symbol: str, start: dt.date, end: dt.date) -> list[Row]:
         today = now_utc().date()

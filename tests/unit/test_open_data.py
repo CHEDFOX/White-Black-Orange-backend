@@ -144,8 +144,8 @@ def test_calendars_follow_the_market():
         ("GOLD", None, "XAUUSD", ("eodhd", "XAUUSD.FOREX")),
         ("AAPL", None, "AAPL", ("eodhd", "AAPL.US")),
         ("BRK.B", None, "BRK-B", ("eodhd", "BRK-B.US")),
-        ("RELIANCE.NSE", None, "RELIANCE", ("eodhd", "RELIANCE.NSE")),
-        ("M&M.NSE", None, "M&M", ("eodhd", "M&M.NSE")),
+        ("RELIANCE.NSE", None, "RELIANCE.NS", ("upstox", "RELIANCE.NS")),
+        ("M&M.NSE", None, "M&M.NS", ("upstox", "M&M.NS")),
         ("BTC", Market.STOCK, "BTC", ("eodhd", "BTC.US")),
         ("shib", None, "SHIB-USD", ("binance", "SHIB")),
         # Its own quote currency cannot show that a stablecoin has left a dollar.

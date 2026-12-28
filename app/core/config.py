@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     # Comma-separated, highest priority first. Only providers whose credential
     # requirements are satisfied are activated at runtime.
     market_data_providers: str = (
-        "eodhd,binance,okx_spot,coingecko,ecb,cboe,eia,yahoo_chart"
+        "eodhd,upstox,binance,okx_spot,coingecko,ecb,cboe,eia,yahoo_chart"
     )
     provider_request_timeout_seconds: float = 20.0
     provider_max_retries: int = 3
@@ -57,11 +57,16 @@ class Settings(BaseSettings):
     eodhd_rate_limit_per_minute: int = 50
 
     # Yahoo chart endpoint: no credential, unofficial, evaluation use only.
-    # Kept as a fallback. Yahoo rate-limits aggressively per IP, so the default
-    # limit here is deliberately low -- see docs/DATA_SOURCES.md.
+    # Kept as a fallback. Yahoo rate-limits aggressively per IP and turns many
+    # programs away outright, so the default limit here is deliberately low --
+    # see docs/DATA_SOURCES.md.
     yahoo_chart_base_url: str = "https://query1.finance.yahoo.com"
     yahoo_enabled: bool = True
     yahoo_rate_limit_per_minute: int = 5
+
+    # India and MCX. Free, read-only and valid a year, from the Analytics tab of
+    # Upstox's developer page. For private use only.
+    upstox_analytics_token: str | None = None
 
     # Raises CoinGecko's free limits. Its free plan is for personal use only.
     coingecko_api_key: str | None = None

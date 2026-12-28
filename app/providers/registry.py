@@ -54,6 +54,7 @@ def _bootstrap() -> None:
     from app.providers.fixture import CAPABILITIES as FIXTURE_CAPS
     from app.providers.fixture import FixtureProvider
     from app.providers.open_data import OPEN_DATA_PROVIDERS
+    from app.providers.upstox import UPSTOX, UpstoxProvider
     from app.providers.yahoo import CAPABILITIES as YAHOO_CAPS
     from app.providers.yahoo import YahooChartProvider
 
@@ -75,6 +76,7 @@ def _bootstrap() -> None:
             None if settings.yahoo_enabled else "YAHOO_ENABLED is false"
         ),
     )
+    register_provider("upstox", UpstoxProvider, UPSTOX)
     register_provider("fixture", FixtureProvider, FIXTURE_CAPS)
     for adapter in OPEN_DATA_PROVIDERS:
         register_provider(adapter.capabilities.provider_key, adapter, adapter.capabilities)

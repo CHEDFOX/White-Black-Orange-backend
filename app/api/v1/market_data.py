@@ -6,21 +6,23 @@ import datetime as dt
 import decimal
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import CommonGuards, get_db, parse_as_of
 from app.api.schemas.common import ApiModel, Attribution, DataFreshness
-from app.core.errors import UnsupportedError
-from app.core.timeutil import AGGREGATION_SOURCES, RESOLUTIONS, can_aggregate
+from app.core.errors import NotFoundError, UnsupportedError
+from app.core.timeutil import AGGREGATION_SOURCES, RESOLUTIONS, can_aggregate, now_utc
 from app.db.models.enums import AdjustmentBasis
 from app.db.models.market_data import PriceBar
 from app.db.models.provider import DataSource
 from app.pit.availability import AsOf
 from app.pit.queries import data_source_attribution, price_bars_as_of
 from app.services.data_access import data_freshness, resolve_instrument
+from app.services.live import live_price
+from app.services.onboarding import current_instrument
 
 router = APIRouter(prefix="/market-data", tags=["market data"], dependencies=CommonGuards)
 
@@ -76,8 +78,81 @@ class QuoteResponse(ApiModel):
     note: str
 
 
+class LiveResponse(ApiModel):
+    """The price now, and the day so far as a candle to draw after the daily ones."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    instrument_id: uuid.UUID
+    symbol: str
+    name: str
+    price: str
+    currency: str
+    at: str = Field(description="When this price was made, not when it was asked for.")
+    seconds_old: int
+    market_open: bool | None = Field(default=None, description="None when the source cannot say.")
+    is_delayed: bool
+    delay_minutes: int | None = Field(
+        default=None, description="As the source publishes it; None when it does not."
+    )
+    previous_close: str | None = None
+    change: str | None = None
+    change_percent: float | None = None
+    today: Candle | None = Field(
+        default=None,
+        description="Replace the last daily candle if its t is the same, otherwise add this one.",
+    )
+    source: str
+    attribution: str | None = None
+    may_be_shown_to_others: bool = Field(
+        description="True only when the source's terms clearly allow it."
+    )
+    notes: list[str] = Field(default_factory=list)
+
+
+@router.get("/{identifier}/live", response_model=LiveResponse, summary="Live price")
+def live(identifier: str, db: Session = Depends(get_db)) -> LiveResponse:
+    """The price right now for any symbol in any market, loading it when it is new."""
+    found = current_instrument(db, identifier)
+    db.commit()
+    instrument = found.instrument
+    got = live_price(db, instrument)
+    quote, source = got.quote, got.provider.capabilities
+    assert quote.last is not None
+    before, day = quote.previous_close, quote.day
+    change = quote.last - before if before else None
+    return LiveResponse(
+        instrument_id=instrument.id,
+        symbol=instrument.symbol,
+        name=instrument.name,
+        price=str(quote.last),
+        currency=quote.currency,
+        at=quote.event_time.isoformat(),
+        seconds_old=max(0, int((now_utc() - quote.event_time).total_seconds())),
+        market_open=quote.market_open,
+        is_delayed=quote.is_delayed,
+        delay_minutes=quote.delay_minutes,
+        previous_close=str(before) if before else None,
+        change=str(change) if change is not None else None,
+        change_percent=round(float(quote.last / before - 1) * 100, 2) if before else None,
+        today=None if day is None else Candle(
+            t=day.event_time.isoformat(),
+            o=str(day.open),
+            h=str(day.high),
+            low=str(day.low),
+            c=str(day.close),
+            v=None if day.volume is None else str(day.volume),
+        ),
+        source=source.provider_key,
+        attribution=source.attribution_text or None,
+        may_be_shown_to_others=source.redistribution_allowed,
+        notes=[*found.notes, *([got.fallback] if got.fallback else [])],
+    )
+
+
 @router.get("/{identifier}/candles", response_model=CandleResponse, summary="Chart data")
 def candles(
+    request: Request,
     identifier: str,
     start: dt.datetime | None = Query(default=None),
     end: dt.datetime | None = Query(default=None),
@@ -87,7 +162,10 @@ def candles(
     limit: int = Query(default=5000, ge=1, le=20000),
     db: Session = Depends(get_db),
 ) -> CandleResponse:
-    """Point-in-time OHLCV bars for charting.
+    """Point-in-time OHLCV bars for charting, for any symbol in any market.
+
+    Asked for the present, a symbol that is new is loaded and one that is known
+    is brought up to date. With ``as_of`` the answer is only what was stored.
 
     A resolution with no stored bars is served by aggregating a *finer* stored
     resolution, never by subdividing a coarser one. Daily bars cannot be turned
@@ -103,7 +181,19 @@ def candles(
             f"known: {sorted(AdjustmentBasis)}"
         )
 
-    instrument = resolve_instrument(db, identifier, as_of=as_of)
+    loading: list[str] = []
+    try:
+        instrument = resolve_instrument(db, identifier, as_of=as_of)
+    except NotFoundError:
+        if "as_of" in request.query_params:
+            raise
+        instrument = None
+    if "as_of" not in request.query_params:
+        found = current_instrument(db, str(instrument.id) if instrument else identifier)
+        db.commit()
+        instrument, loading = found.instrument, found.notes
+        as_of = AsOf.now()
+    assert instrument is not None
     result = price_bars_as_of(
         db, instrument.id, as_of,
         start=start, end=end, resolution=resolution,
@@ -111,7 +201,7 @@ def candles(
     )
     rows = result.rows
     aggregated_from: str | None = None
-    disclosures: list[str] = []
+    disclosures: list[str] = list(loading)
 
     if not rows:
         # Try to build the requested resolution from a finer stored one.

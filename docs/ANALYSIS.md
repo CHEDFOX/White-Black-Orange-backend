@@ -135,6 +135,7 @@ time. Reserve Bank of India decision dates are not covered.
 - Options are known through volatility indices and put/call counts, not chains.
 - What happens on a blockchain (active addresses, coins moving to exchanges).
   The free sources do not allow commercial use.
-- Commodities on India's MCX: there is no free source that may be shown to
-  others. See [DATA_SOURCES.md](DATA_SOURCES.md#what-to-add-for-full-coverage).
+- MCX metals other than gold: their contracts are too young to analyse and the
+  world price has no free source here. See
+  [DATA_SOURCES.md](DATA_SOURCES.md#upstox--india-and-mcx-free).
 - Intraday data. Everything here is daily or slower.

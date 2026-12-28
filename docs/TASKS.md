@@ -106,7 +106,9 @@ verified against real data or a real database — not merely scaffolded.
 | Ranking stocks against each other | tested, **failed the exam**, left out |
 | Crowd psychology, market drivers, news, earnings dates, economic calendar | done, see [ANALYSIS.md](ANALYSIS.md) |
 | Any coin: small, new, renamed and stablecoins; tested on 181 unseen ones | done |
-| MCX and Indian shares | not done, needs a licensed vendor |
+| Indian shares, indices and MCX, live and past | done, private use only |
+| Live price and chart for any symbol | done |
+| US shares and other countries from a free source | not done, needs a key |
 | Everything in one call | done, `POST /analysis/full` |
 | Results dates and options market in the forecast | done where they passed both tests |
 | Accounts of companies outside the US | not done, needs a paid `EODHD_API_KEY` to build against |

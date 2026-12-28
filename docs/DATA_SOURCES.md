@@ -83,9 +83,16 @@ undocumented endpoint used by Yahoo's own web client. It requires no
 credential, which makes it usable for development, and it is **not a licensed
 redistribution feed**.
 
-**Rate limiting:** aggressive and per-IP. It returned 429 after a short burst
-during development, which is why the default limit is 5 requests/minute and
-why it is listed second.
+**Covers** almost every exchange in the world, and the adapter knows their
+calendars, price units (pence, cents) and the delay Yahoo publishes for each.
+
+**Turns programs away.** In December 2026 it answered 429 to this app, to an
+honest client name and to a plain Python client, on the first call. After a
+refusal the adapter leaves it alone for ten minutes. Do not count on it, and do
+not disguise the client to get past it.
+
+**Not for showing to others.** Yahoo's help page says: "You must not
+redistribute information displayed on or provided by Yahoo Finance."
 
 **Use a licensed provider in production.** Add a key and list the provider
 ahead of `yahoo_chart` in `MARKET_DATA_PROVIDERS`; the analysis engines do not
@@ -129,19 +136,53 @@ history. Delisted pairs, renamed tickers (TON is now GRAM) and namesakes with a
 famous ticker are recognised, because each would give a confident answer about
 the wrong thing.
 
-## What to add for full coverage
+## Upstox — India and MCX, free
 
-Checked in December 2026. Prices and terms change, and the display rights have
-to be agreed in writing.
+`app/providers/upstox.py`. NSE and BSE shares and funds, the main Indian
+indices, and MCX futures: daily history and today's price.
 
-| For | Source | What is known |
-|---|---|---|
-| US and world shares | EODHD | personal plans may not be used in a product; its commercial page lists 499 USD a month for one company's own use and 2,499 USD for delivery to others |
-| Indian shares and MCX | TrueData, Global Datafeeds | both state they are authorised by NSE, BSE and MCX; API prices are by quote; showing the data to others needs their agreement and the exchange's |
-| MCX rules | MCX | public websites may show delayed data only, and whoever redistributes signs with MCX |
-| Small coins | CoinGecko paid plan | the free plan excludes commercial use |
+| | |
+|---|---|
+| History | shares and indices ten years; an MCX contract only since it was listed, about half a year for gold |
+| Adjusted for | splits and bonus shares, not dividends |
+| Checked | all 2,814 regular NSE shares are listed; 120 drawn at random matched NSE's own file for 24 December 2026 exactly, open, high, low and close |
+| Key | it answers without one today, but its documentation asks for one: set `UPSTOX_ANALYTICS_TOKEN`, free, read-only, valid a year |
+| Limits | 500 calls a minute, 2,000 in half an hour |
 
-Not built yet: an adapter should be written against a real key, not guessed.
+**Private use only.** Upstox's usage policy does not allow showing its prices to
+users of an app or website, whether they pay or not. Remove `upstox` from
+`MARKET_DATA_PROVIDERS` before serving other people.
+
+Its copies of foreign indices and oil are not used: only 78 to 90% of their
+closes matched a second source, and some are stamped on weekends.
+
+`GOLD.MCX` means the nearest contract with more than five days left. Forecasts
+need 260 days, which no MCX contract has, so they are made from the world price
+and say so. That covers gold, crude oil and natural gas; the other metals have
+no free world price here.
+
+## Which free source covers which market
+
+Checked in December 2026. "Show" means showing the prices to users of an app.
+
+| Market | Live | Past | Free source | Show |
+|---|---|---|---|---|
+| Crypto | yes | yes | Binance, OKX, CoinGecko | not clearly allowed: read their terms |
+| India: NSE, BSE | yes | ten years | Upstox | no |
+| India: MCX | yes | the contract's own life | Upstox | no |
+| Currencies, 30 of them | daily | yes | ECB | yes, naming the ECB |
+| Oil and gas | days late | yes | EIA | yes |
+| VIX and US indices | daily | yes | Cboe | no |
+| US shares | IEX only | since 2016 | Alpaca, needs a free key; not built | not checked |
+| Shares elsewhere | 15 min late | one year | EODHD free key, 20 calls a day; too short to forecast from | no |
+
+No free source was found that gives long history for shares in every country and
+answers programs. EODHD's personal plan is the cheapest one that does, but its
+list of exchanges does not show India.
+
+`GET /market-data/{symbol}/live` says for each price how old it is and whether
+it may be shown to others. When nothing live answers it gives the last daily
+close and says that.
 
 ## Fixture provider — tests only
 

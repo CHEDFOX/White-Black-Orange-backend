@@ -27,22 +27,30 @@ series if done wrongly:
 * **Null bars.** Yahoo pads its arrays with ``null`` for sessions it has no
   data for. Those entries are dropped, not forward-filled or zeroed, and
   counted in ``notes`` so the gap detector can see them.
-* **Daily timestamps.** For ``1d`` the timestamp is the session open in UTC.
-  The bar close is derived from the instrument's trading calendar rather than
-  by adding 24 hours, so a half-day is not reported as a full session.
+* **Daily timestamps.** For ``1d`` the timestamp is the session open in UTC,
+  except that some exchanges get midnight and a day still trading gets the time
+  of its last trade. The bar is stamped with the open in the exchange's own
+  calendar, so a day has one stamp whenever it is fetched. The close comes from
+  that calendar too, so a half-day is not reported as a full session.
+* **The day in progress** is not a bar yet and is left out; ``fetch_quote`` has it.
+* **Minor units.** London quotes pence, Johannesburg cents, grain futures US
+  cents. Everything is converted to the currency itself.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import decimal
+import time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.core.calendars import get_calendar
 from app.core.config import settings
-from app.core.errors import ProviderError, UnsupportedError
+from app.core.errors import ProviderError, ProviderRateLimitError, UnsupportedError
 from app.core.logging import get_logger
-from app.core.timeutil import UTC, ensure_utc, now_utc, resolution_seconds
+from app.core.timeutil import UTC, TradingCalendar, ensure_utc, now_utc, resolution_seconds
+from app.core.venues import FUTURES, FUTURES_NAMES, MINOR_UNITS
 from app.db.models.enums import AdjustmentBasis, CorporateActionType, InstrumentType
 from app.providers.base import (
     BarBatch,
@@ -83,23 +91,45 @@ _INTRADAY_MAX_HISTORY: dict[str, dt.timedelta] = {
     "1h": dt.timedelta(days=720),
 }
 
-_EXCHANGE_TO_MIC: dict[str, str] = {
-    "NMS": "XNAS",
-    "NGM": "XNAS",
-    "NCM": "XNAS",
-    "NYQ": "XNYS",
-    "PCX": "ARCX",
-    "ASE": "XASE",
-    "BTS": "BATS",
-    "LSE": "XLON",
-    "GER": "XETR",
-    "PAR": "XPAR",
-    "JPX": "XTKS",
-    "HKG": "XHKG",
-    "EBS": "XSWX",
-    "TOR": "XTSE",
-    "ASX": "XASX",
+# Yahoo's exchange code -> our calendar code, and the delay in minutes Yahoo
+# publishes for it (help.yahoo.com/kb/SLN2310.html, read December 2026).
+_EXCHANGES: dict[str, tuple[str, int]] = {
+    # United States
+    "NMS": ("XNAS", 0), "NGM": ("XNAS", 0), "NCM": ("XNAS", 0), "NIM": ("XNAS", 0),
+    "NYQ": ("XNYS", 0), "PCX": ("ARCX", 0), "ASE": ("XASE", 0), "BTS": ("BATS", 0),
+    "SNP": ("XNYS", 0), "DJI": ("XNYS", 0), "PNK": ("OTCM", 15), "OID": ("OTCM", 15),
+    "OQB": ("OTCM", 15), "OQX": ("OTCM", 15),
+    "WCB": ("XCBO", 15), "CXI": ("XCBO", 15), "CGI": ("XCBO", 15),
+    # Futures and currencies
+    "CMX": ("CMX", 30), "NYM": ("NYM", 30), "CBT": ("CBT", 10), "CME": ("CME", 10),
+    "NYB": ("NYB", 30), "CCY": ("CCY", 0),
+    # Asia and the Pacific
+    "NSI": ("XNSE", 0), "BSE": ("XBOM", 15), "JPX": ("XTKS", 20), "OSA": ("XTKS", 30),
+    "SHH": ("XSHG", 30), "SHZ": ("XSHE", 30), "HKG": ("XHKG", 15), "TAI": ("XTAI", 20),
+    "TWO": ("ROCO", 20), "KSC": ("XKRX", 20), "KOE": ("XKOS", 20), "SES": ("XSES", 20),
+    "KLS": ("XKLS", 15), "JKT": ("XIDX", 10), "SET": ("XBKK", 15), "VSE": ("XSTC", 15),
+    "PHS": ("XPHS", 15), "ASX": ("XASX", 20), "NZE": ("XNZE", 20),
+    # Europe
+    "LSE": ("XLON", 20), "FGI": ("XLON", 15), "ISE": ("XDUB", 15), "GER": ("XETR", 15),
+    "FRA": ("XFRA", 15), "ZRH": ("XETR", 15), "PAR": ("XPAR", 15), "AMS": ("XAMS", 15),
+    "BRU": ("XBRU", 15), "LIS": ("XLIS", 15), "MCE": ("XMAD", 15), "MIL": ("XMIL", 20),
+    "EBS": ("XSWX", 30), "VIE": ("XWBO", 15), "STO": ("XSTO", 0), "OSL": ("XOSL", 15),
+    "CPH": ("XCSE", 0), "HEL": ("XHEL", 0), "ICE": ("XICE", 0), "TAL": ("XTAL", 0),
+    "ATH": ("XATH", 15), "WSE": ("XWAR", 15), "PRA": ("XPRA", 20), "BUD": ("XBUD", 15),
+    "BVB": ("XBSE", 15), "IST": ("XIST", 15),
+    # The Americas
+    "TOR": ("XTSE", 0), "TSI": ("XTSE", 0), "VAN": ("XTSX", 0), "NEO": ("NEOE", 0),
+    "MEX": ("XMEX", 20), "SAO": ("BVMF", 15), "BUE": ("XBUE", 30), "SGO": ("XSGO", 15),
+    "BVC": ("XBOG", 20),
+    # The Middle East and Africa
+    "SAU": ("XSAU", 15), "DOH": ("DSMD", 15), "DFM": ("XDFM", 15), "KUW": ("XKUW", 15),
+    "TLV": ("XTAE", 20), "JNB": ("XJSE", 15),
 }
+
+# Once refused, asking again only makes it worse.
+_QUIET_SECONDS = 600
+# Statuses by which Yahoo says it has no such symbol.
+_UNKNOWN = frozenset({400, 404, 422})
 
 _INSTRUMENT_TYPES: dict[str, str] = {
     "EQUITY": InstrumentType.EQUITY,
@@ -145,6 +175,8 @@ CAPABILITIES = ProviderCapabilities(
         "No point-in-time vintages: only the current revision of a series is served.",
         "Adjusted closes use Yahoo's own methodology, which is not published.",
         "Intraday history is capped (1m: ~7 days, 5m-30m: ~60 days, 1h: ~2 years).",
+        "Futures are the nearest contract, so the price steps when one hands over to the next.",
+        "Delays are the ones Yahoo publishes per exchange, from none to 30 minutes.",
     ),
 )
 
@@ -176,6 +208,7 @@ class YahooChartProvider(MarketDataProvider):
     capabilities = CAPABILITIES
 
     def __init__(self, client: ProviderHttpClient | None = None) -> None:
+        self._quiet_until = float("-inf")
         self._client = client or ProviderHttpClient(
             base_url=settings.yahoo_chart_base_url,
             provider_key=PROVIDER_KEY,
@@ -198,7 +231,16 @@ class YahooChartProvider(MarketDataProvider):
         *,
         params: dict,
     ) -> dict:
-        response = self._client.get(f"/v8/finance/chart/{symbol}", params=params)
+        if time.monotonic() < self._quiet_until:
+            raise ProviderRateLimitError(
+                "Yahoo is turning this server away and is not being asked for a few minutes",
+                details={"provider": PROVIDER_KEY},
+            )
+        try:
+            response = self._client.get(f"/v8/finance/chart/{symbol}", params=params)
+        except ProviderRateLimitError:
+            self._quiet_until = time.monotonic() + _QUIET_SECONDS
+            raise
         if response.status_code == 404:
             raise ProviderError(
                 f"Yahoo has no chart for symbol {symbol!r}",
@@ -229,17 +271,22 @@ class YahooChartProvider(MarketDataProvider):
     @staticmethod
     def _instrument_from_meta(meta: dict, provider_symbol: str) -> ProviderInstrument:
         exchange = (meta.get("exchangeName") or "").upper()
+        venue = _EXCHANGES.get(exchange, (exchange or "UNKNOWN", 0))[0]
         first_trade = meta.get("firstTradeDate")
+        traded = meta.get("regularMarketTime")
+        future = FUTURES_NAMES.get(provider_symbol)
+        # Yahoo names a future after this quarter's contract, not what it is.
+        name = FUTURES[future][1] if future else meta.get("longName") or meta.get("shortName")
         return ProviderInstrument(
             provider_symbol=provider_symbol,
             symbol=(meta.get("symbol") or provider_symbol).upper(),
-            name=meta.get("longName") or meta.get("shortName") or provider_symbol,
-            exchange_code=_EXCHANGE_TO_MIC.get(exchange, exchange or "UNKNOWN"),
-            currency=(meta.get("currency") or "USD").upper(),
+            name=" ".join((name or provider_symbol).split()),
+            exchange_code=venue,
+            currency=_currency(meta)[0],
             instrument_type=_INSTRUMENT_TYPES.get(
                 (meta.get("instrumentType") or "").upper(), InstrumentType.OTHER
             ),
-            mic=_EXCHANGE_TO_MIC.get(exchange),
+            mic=venue if len(venue) == 4 and exchange in _EXCHANGES else None,
             exchange_name=meta.get("fullExchangeName"),
             timezone=meta.get("exchangeTimezoneName"),
             first_trade_date=(
@@ -247,6 +294,7 @@ class YahooChartProvider(MarketDataProvider):
                 if isinstance(first_trade, (int, float))
                 else None
             ),
+            last_traded=dt.datetime.fromtimestamp(int(traded), tz=UTC) if traded else None,
             raw={k: meta.get(k) for k in ("priceHint", "validRanges", "dataGranularity")},
         )
 
@@ -258,7 +306,9 @@ class YahooChartProvider(MarketDataProvider):
         try:
             result = self._chart(symbol, params={"range": "5d", "interval": "1d"})
         except ProviderError as exc:
-            log.info("yahoo_resolve_failed", symbol=symbol, error=str(exc))
+            # Busy is not the same answer as unknown.
+            if exc.details.get("status") not in _UNKNOWN:
+                raise
             return None
         return self._instrument_from_meta(result.get("meta") or {}, symbol)
 
@@ -304,6 +354,7 @@ class YahooChartProvider(MarketDataProvider):
         meta = result.get("meta") or {}
         instrument = self._instrument_from_meta(meta, request.symbol)
         places = int(meta.get("priceHint") or 2)
+        shift = _currency(meta)[1]
 
         timestamps = result.get("timestamp") or []
         indicators = result.get("indicators") or {}
@@ -323,6 +374,7 @@ class YahooChartProvider(MarketDataProvider):
         bars: list[ProviderBar] = []
         dropped_null = 0
         dropped_invalid = 0
+        now = now_utc()
 
         for i, ts in enumerate(timestamps):
             o = _as_decimal(_at(quote.get("open"), i), places)
@@ -355,14 +407,19 @@ class YahooChartProvider(MarketDataProvider):
                 continue
 
             event_time = dt.datetime.fromtimestamp(int(ts), tz=UTC)
+            if resolution == "1d":
+                event_time = _session_open(event_time, meta, calendar)
+            closes = _bar_close(event_time, resolution, calendar)
+            if resolution == "1d" and closes > now:
+                continue
             bars.append(
                 ProviderBar(
                     event_time=event_time,
-                    bar_close_time=_bar_close(event_time, resolution, calendar),
-                    open=o,
-                    high=h,
-                    low=low,
-                    close=c,
+                    bar_close_time=closes,
+                    open=o.scaleb(-shift),
+                    high=h.scaleb(-shift),
+                    low=low.scaleb(-shift),
+                    close=c.scaleb(-shift),
                     volume=_volume_decimal(_at(quote.get("volume"), i)),
                     currency=instrument.currency,
                     resolution=resolution,
@@ -376,6 +433,9 @@ class YahooChartProvider(MarketDataProvider):
         if dropped_invalid:
             notes.append(f"{dropped_invalid} bar(s) dropped: failed OHLC sanity checks")
 
+        if resolution == "1d":
+            # A day Yahoo lists twice is a provisional bar and then the real one.
+            bars = list({b.event_time: b for b in bars}.values())
         bars.sort(key=lambda b: b.event_time)
         return BarBatch(
             instrument=instrument,
@@ -408,6 +468,7 @@ class YahooChartProvider(MarketDataProvider):
         result = self._chart(symbol, params=params)
         events = result.get("events") or {}
         out: list[ProviderCorporateAction] = []
+        currency, shift = _currency(result.get("meta") or {})
 
         for entry in (events.get("dividends") or {}).values():
             amount = entry.get("amount")
@@ -418,8 +479,8 @@ class YahooChartProvider(MarketDataProvider):
                 ProviderCorporateAction(
                     action_type=CorporateActionType.CASH_DIVIDEND,
                     ex_date=dt.datetime.fromtimestamp(int(date), tz=UTC).date(),
-                    cash_amount=decimal.Decimal(repr(float(amount))),
-                    currency=(result.get("meta") or {}).get("currency", "USD").upper(),
+                    cash_amount=decimal.Decimal(repr(float(amount))).scaleb(-shift),
+                    currency=currency,
                     raw=dict(entry),
                 )
             )
@@ -453,7 +514,9 @@ class YahooChartProvider(MarketDataProvider):
     def fetch_quote(self, symbol: str) -> ProviderQuote | None:
         try:
             result = self._chart(symbol, params={"range": "1d", "interval": "1m"})
-        except ProviderError:
+        except ProviderError as exc:
+            if exc.details.get("status") not in _UNKNOWN:
+                raise
             return None
         meta = result.get("meta") or {}
         price = meta.get("regularMarketPrice")
@@ -461,15 +524,51 @@ class YahooChartProvider(MarketDataProvider):
         if price is None or ts is None:
             return None
         places = int(meta.get("priceHint") or 2)
+        currency, shift = _currency(meta)
+
+        def money(value: Any) -> decimal.Decimal | None:
+            amount = _as_decimal(value, places)
+            return None if amount is None else amount.scaleb(-shift)
+
+        last = money(price)
+        if last is None:
+            return None
+        at = dt.datetime.fromtimestamp(int(ts), tz=UTC)
+        exchange = (meta.get("exchangeName") or "").upper()
+        venue, delay = _EXCHANGES.get(exchange, (exchange, None))
+        calendar = get_calendar(venue)
+        blocks = (result.get("indicators") or {}).get("quote") or [{}]
+        opens = [money(v) for v in blocks[0].get("open") or ()]
+        opened = next((v for v in opens if v), last)
+        high = money(meta.get("regularMarketDayHigh")) or last
+        low = money(meta.get("regularMarketDayLow")) or last
+        starts = _session_open(at, meta, calendar)
+        regular = (meta.get("currentTradingPeriod") or {}).get("regular") or {}
         return ProviderQuote(
-            event_time=dt.datetime.fromtimestamp(int(ts), tz=UTC),
-            currency=(meta.get("currency") or "USD").upper(),
-            last=_as_decimal(price, places),
-            # The endpoint does not state its delay. Treating it as delayed is
-            # the safe default; claiming real-time would be unverified.
-            is_delayed=True,
-            delay_minutes=None,
-            raw={"regularMarketVolume": meta.get("regularMarketVolume")},
+            event_time=at,
+            currency=currency,
+            last=last,
+            # An exchange Yahoo publishes no delay for is taken to be delayed.
+            is_delayed=delay != 0,
+            delay_minutes=delay,
+            previous_close=money(meta.get("previousClose") or meta.get("chartPreviousClose")),
+            market_open=(
+                regular["start"] <= now_utc().timestamp() < regular["end"]
+                if {"start", "end"} <= regular.keys()
+                else None
+            ),
+            day=ProviderBar(
+                event_time=starts,
+                bar_close_time=_bar_close(starts, "1d", calendar),
+                open=opened,
+                high=max(high, opened, last),
+                low=min(low, opened, last),
+                close=last,
+                volume=_volume_decimal(meta.get("regularMarketVolume")),
+                currency=currency,
+                resolution="1d",
+                is_partial=True,
+            ),
         )
 
     def health_check(self) -> HealthStatus:
@@ -503,6 +602,18 @@ def _at(seq: Any, index: int) -> Any:
     if not isinstance(seq, list) or index >= len(seq):
         return None
     return seq[index]
+
+
+def _currency(meta: dict) -> tuple[str, int]:
+    """The currency, and how many decimal places its quoted unit is away from it."""
+    quoted = meta.get("currency") or "USD"
+    return MINOR_UNITS.get(quoted, (quoted.upper(), 0))
+
+
+def _session_open(at: dt.datetime, meta: dict, calendar: TradingCalendar) -> dt.datetime:
+    """The open of the exchange day a moment falls in."""
+    day = at.astimezone(ZoneInfo(meta.get("exchangeTimezoneName") or calendar.timezone)).date()
+    return dt.datetime.combine(day, calendar.open_time, tzinfo=calendar.tz).astimezone(UTC)
 
 
 def _bar_close(event_time: dt.datetime, resolution: str, calendar) -> dt.datetime:

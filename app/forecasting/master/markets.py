@@ -69,6 +69,13 @@ SHARED_MARKETS: tuple[Market, ...] = tuple(
 
 _VOLATILITY_SYMBOLS = frozenset({"VIX", "VXN", "RVX", "GVZ", "OVX", "INDIAVIX", "VSTOXX"})
 
+# Yields, a dollar index and futures on them or on shares: filed as an index or
+# a commodity, but holding them earns no reward for owning companies.
+_NEITHER = frozenset({
+    "TNX", "TYX", "FVX", "IRX", "DX-Y.NYB", "DX=F",
+    "ES=F", "NQ=F", "YM=F", "RTY=F", "ZB=F", "ZN=F", "ZF=F", "ZT=F",
+})
+
 # Metals are quoted like currencies (XAUUSD) but are commodities.
 _METAL_CODES = ("XAU", "XAG", "XPT", "XPD")
 
@@ -91,6 +98,8 @@ def market_of(instrument_type: str, symbol: str = "") -> Market:
     code = symbol.upper().replace(" ", "").replace("^", "")
     if code in _VOLATILITY_SYMBOLS and instrument_type == "index":
         return Market.VOLATILITY
+    if code in _NEITHER:
+        return Market.OTHER
     if instrument_type == "currency" and code.startswith(_METAL_CODES):
         return Market.COMMODITY
     return _BY_TYPE.get(str(instrument_type).lower(), Market.OTHER)

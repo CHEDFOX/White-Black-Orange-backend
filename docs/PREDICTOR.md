@@ -32,7 +32,9 @@ curl localhost:8000/api/v1/predictions/record
 | Volatility and US indices | `VIX`, `GVZ`, `OVX`, `SPX`, `DJX`, `RUT` | no |
 | Oil, gas, gold | `BRENT`, `WTI`, `NATGAS`, `GOLD` | no (gold uses a gold-backed token) |
 | US stocks and funds | `AAPL`, `MSFT`, `TSLA`, `AMZN`, `VTI` | others need `EODHD_API_KEY` |
-| Stocks elsewhere | `BMW.XETRA`, `RELIANCE.NSE` | `EODHD_API_KEY`; whether EODHD still serves India is **not confirmed**, so check with a free key first |
+| Indian stocks and indices | `RELIANCE`, `TCS.NS`, `500325.BO`, `NIFTY` | no; private use only |
+| MCX futures | `GOLD.MCX`, `CRUDEOIL.MCX` | no; private use only. Forecasts come from the world price |
+| Stocks elsewhere | `BMW.XETRA`, `7203.T`, `HSBA.L` | `EODHD_API_KEY` |
 
 If a symbol could mean two things, pass `market` (`BTC` is a coin by default;
 `"market": "stock"` asks for the fund). A ticker no stock source has is tried as
@@ -102,7 +104,7 @@ Read the table with these in mind:
 ## Coins it had never seen
 
 The predictor learned from 12 large coins that all still trade. To see whether
-it holds for the rest, `scripts/test_new_coins.py` took coins at random from
+it holds for the rest, `scripts/test_unseen.py` took coins at random from
 every one Binance has ever listed, 61 of 193 since delisted, and predicted 2024
 to 2026 with weights fitted only on the training data known before each year.
 
@@ -119,6 +121,22 @@ no better than a plain estimate, as for the large coins.
 **Small coins fell more often than they rose** in those years: 38% were higher
 21 days later. Leaning down for that reason was tested on 2020-2023, where it
 helped only in 2022 and cost in the other three years, so it is not used.
+
+## Indian shares it had never seen
+
+The same exam on shares drawn at random from everything NSE lists
+(`--market stock`). The 120 Indian shares used in training were among the most
+traded; these are any size, and the two that had been used were taken out.
+
+| Ahead | Shares | Better by | 80% range held | Most shares between |
+|---|---|---|---|---|
+| 1 day | 97 | +1.7% (t 13.0) | 81% | 76% and 86% |
+| 5 days | 97 | +0.9% (t 6.0) | 81% | 71% and 90% |
+| 21 days | 97 | +0.3% (t 1.3) | 83% | 74% and 92% |
+| 63 days | 96 | -0.7% (t -1.5) | 86% | 72% and 99% |
+
+The list holds only shares that still trade, so the ones that failed are
+missing and the real figures are a little worse.
 
 ## Two upgrades
 

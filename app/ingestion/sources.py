@@ -81,10 +81,11 @@ def register_all_known_sources(session: Session) -> dict[str, DataSource]:
     from app.providers.open_data import OPEN_DATA_PROVIDERS
     from app.providers.open_series import OPEN_SERIES_PROVIDERS
     from app.providers.sec_edgar import CAPABILITIES as SEC
+    from app.providers.upstox import UPSTOX
     from app.providers.yahoo import CAPABILITIES as YAHOO
 
     known = set(session.execute(select(DataSource.key)).scalars())
-    wanted = {"eodhd", "yahoo_chart", "sec_edgar", "fred", "fixture"}
+    wanted = {"eodhd", "upstox", "yahoo_chart", "sec_edgar", "fred", "fixture"}
     wanted |= {a.capabilities.provider_key for a in OPEN_DATA_PROVIDERS}
     wanted |= {a.capabilities.provider_key for a in OPEN_SERIES_PROVIDERS}
     if not wanted <= known:
@@ -95,6 +96,7 @@ def register_all_known_sources(session: Session) -> dict[str, DataSource]:
     out: dict[str, DataSource] = {}
     out["eodhd"] = upsert_data_source(session, EODHD, kind="market_data", priority=10)
     out["yahoo_chart"] = upsert_data_source(session, YAHOO, kind="market_data", priority=50)
+    out["upstox"] = upsert_data_source(session, UPSTOX, kind="market_data", priority=20)
     out["sec_edgar"] = upsert_data_source(session, SEC, kind="filings", priority=10)
     out["fred"] = upsert_data_source(session, fred_caps(), kind="macro", priority=10)
     out["fixture"] = upsert_data_source(
