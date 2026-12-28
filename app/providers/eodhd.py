@@ -191,7 +191,11 @@ class EodhdProvider(MarketDataProvider):
         self._client = client or ProviderHttpClient(
             base_url=settings.eodhd_base_url,
             provider_key=PROVIDER_KEY,
-            headers={"User-Agent": f"StockIntelligencePlatform/0.1 (+{PROVIDER_KEY})"},
+            headers={
+                "User-Agent": f"StockIntelligencePlatform/0.1 (+{PROVIDER_KEY})",
+                # Not in the address, where logs and error messages would show it.
+                "Authorization": f"Bearer {self.api_key}",
+            },
             rate_limit_per_minute=settings.eodhd_rate_limit_per_minute,
         )
 
@@ -202,8 +206,13 @@ class EodhdProvider(MarketDataProvider):
     # --- internals -----------------------------------------------------------
 
     def _get_json(self, path: str, params: dict) -> Any:
-        merged = {"api_token": self.api_key, "fmt": "json", **params}
+        merged = {"fmt": "json", **params}
         response = self._client.get(path, params=merged)
+        if response.status_code == 401:
+            raise ProviderError(
+                "EODHD did not accept the key. Check EODHD_API_KEY.",
+                details={"provider": PROVIDER_KEY, "path": path, "status": 401},
+            )
         if response.status_code == 403:
             hint = ""
             if self.is_demo:
@@ -682,7 +691,6 @@ class EodhdProvider(MarketDataProvider):
             response = self._client.get(
                 f"/api/eod/{probe}",
                 params={
-                    "api_token": self.api_key,
                     "fmt": "json",
                     "period": "d",
                     "from": (started - dt.timedelta(days=7)).date().isoformat(),

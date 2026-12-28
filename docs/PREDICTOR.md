@@ -32,7 +32,7 @@ curl localhost:8000/api/v1/predictions/record
 | Volatility and US indices | `VIX`, `GVZ`, `OVX`, `SPX`, `DJX`, `RUT` | no |
 | Oil, gas, gold | `BRENT`, `WTI`, `NATGAS`, `GOLD` | no (gold uses a gold-backed token) |
 | US stocks and funds | `AAPL`, `MSFT`, `TSLA`, `AMZN`, `VTI` | others need `EODHD_API_KEY` |
-| Stocks elsewhere | `RELIANCE.NSE`, `BMW.XETRA` | `EODHD_API_KEY` |
+| Stocks elsewhere | `BMW.XETRA`, `RELIANCE.NSE` | `EODHD_API_KEY`; whether EODHD still serves India is **not confirmed**, so check with a free key first |
 
 If a symbol could mean two things, pass `market` (`BTC` is a coin by default;
 `"market": "stock"` asks for the fund). An instrument needs 260 days of history.

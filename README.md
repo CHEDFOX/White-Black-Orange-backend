@@ -149,7 +149,7 @@ Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 ## Tests
 
 ```bash
-pytest                   # 540 tests: unit + database, no network
+pytest                   # 542 tests: unit + database, no network
 pytest -m network        # 24 live provider contract tests
 pytest -m database       # the PostgreSQL-backed subset
 ```
