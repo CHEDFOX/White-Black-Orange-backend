@@ -98,6 +98,8 @@ change.
 | Key | Serves | Terms |
 |---|---|---|
 | `binance` | crypto against USDT | Binance's terms of use |
+| `okx_spot` | coins Binance lacks or has only just listed | OKX's terms of use |
+| `coingecko` | small coins, and stablecoins in real dollars; one year back | **free plan is for personal use**; `COINGECKO_API_KEY` raises its limits |
 | `ecb` | pairs among about 30 currencies | free to reuse, naming the ECB |
 | `cboe` | VIX, VIX3M, VXD, RVX, GVZ, OVX, SPX, DJX, RUT | **showing it to other people needs a Cboe licence** |
 | `eia` | Brent, WTI, Henry Hub gas | public domain, read from a GitHub mirror |
@@ -117,9 +119,29 @@ when they became public.
 | `finra` | days needed to buy back shares sold short, twice a month | redistribution restricted |
 | `cboe_pc` | equity puts per call | **showing it to other people needs a Cboe licence** |
 | `crypto_fg` | Crypto Fear & Greed | free, crediting alternative.me beside it |
+| `defillama` | dollars held in stablecoins | free public API |
 | `okx` | funding rates, three months back | OKX's terms of use |
 
 News and calendars are in [ANALYSIS.md](ANALYSIS.md#news-and-dates).
+
+A coin is taken from the first source that still trades it and has enough
+history. Delisted pairs, renamed tickers (TON is now GRAM) and namesakes with a
+famous ticker are recognised, because each would give a confident answer about
+the wrong thing.
+
+## What to add for full coverage
+
+Checked in December 2026. Prices and terms change, and the display rights have
+to be agreed in writing.
+
+| For | Source | What is known |
+|---|---|---|
+| US and world shares | EODHD | personal plans may not be used in a product; its commercial page lists 499 USD a month for one company's own use and 2,499 USD for delivery to others |
+| Indian shares and MCX | TrueData, Global Datafeeds | both state they are authorised by NSE, BSE and MCX; API prices are by quote; showing the data to others needs their agreement and the exchange's |
+| MCX rules | MCX | public websites may show delayed data only, and whoever redistributes signs with MCX |
+| Small coins | CoinGecko paid plan | the free plan excludes commercial use |
+
+Not built yet: an adapter should be written against a real key, not guessed.
 
 ## Fixture provider — tests only
 

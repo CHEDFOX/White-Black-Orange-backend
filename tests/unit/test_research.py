@@ -8,6 +8,7 @@ import logging
 import httpx
 import pytest
 
+from app.core.coins import same_coin
 from app.core.timeutil import UTC
 from app.db.models.enums import EventCategory
 from app.db.models.instrument import Instrument
@@ -214,3 +215,37 @@ class TestCalendars:
         )
         assert [e.kind for e in events] == ["expiry"]
         assert len(missing) == 4
+
+    def test_coins_have_their_own_expiry_day(self):
+        found = calendars.coin_expiries(dt.date(2026, 12, 26), dt.date(2027, 3, 31))
+        assert [e.day for e in found] == [
+            dt.date(2027, 1, 29), dt.date(2027, 2, 26), dt.date(2027, 3, 26)
+        ], "December's was on the 25th"
+        assert found[-1].name.endswith("(quarterly)")
+
+
+@pytest.mark.parametrize(
+    ("ticker", "name", "same"),
+    [
+        ("SOL", "Solana", True), ("SOL", "Solar Farm", False), ("PEPE", "Pepe", True),
+        ("GRAM", "Gram (prev. Toncoin)", True), ("NEAR", "Venus Protocol", False),
+        ("NEVERHEARD", "Whatever", True),
+    ],
+)
+def test_a_namesake_is_not_the_coin(ticker, name, same):
+    assert same_coin(ticker, name) is same
+
+
+@pytest.mark.parametrize(
+    ("symbol", "name", "names", "search"),
+    [
+        ("SOL-USD", "SOL in US dollars", ("Solana", "SOL"), "Solana"),
+        # Tickers that are also words are searched as crypto.
+        ("OP-USD", "OP in US dollars", ("Optimism", "OP"), "Optimism crypto"),
+        ("ZZZ-USD", "ZZZ in US dollars", ("ZZZ",), "ZZZ crypto"),
+        ("TOY-USD", "Toy Coin One", ("Toy Coin One", "TOY"), "Toy Coin One"),
+    ],
+)
+def test_a_coin_is_searched_by_the_name_headlines_use(symbol, name, names, search):
+    asked = question_for(Market.CRYPTO, symbol, name, dt.datetime(2026, 1, 1, tzinfo=UTC))
+    assert asked.names == names and asked.searches[0] == search

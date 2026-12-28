@@ -68,7 +68,7 @@ def world(monkeypatch, feed):  # noqa: F811
                       now_utc() - dt.timedelta(days=2), "test")
         return [story], ["Google News"], ["EODHD news"]
 
-    def scheduled(today, until, *, euro):
+    def scheduled(today, until, *, euro, coin):
         event = Event(today + dt.timedelta(days=3), "US inflation (CPI)", "economy", "Why.", "x")
         return [event], ["The Fed calendar could not be read."]
 
@@ -151,6 +151,17 @@ def test_nothing_is_said_to_depend_on_itself(market):
         names = {d.code for d in conditions.drivers_for(market, code, "USD")}
         assert not names & {code, code.removesuffix("-USD")}
     assert "BRENT" not in {d.code for d in conditions.drivers_for(Market.COMMODITY, "WTI", "USD")}
+
+
+def test_a_stablecoin_is_judged_by_its_dollar(client, db, world, feed, monkeypatch):  # noqa: F811
+    feed.path = 1 + 0.0004 * np.sin(np.arange(700))
+    feed.path[-40] = 0.93
+    monkeypatch.setattr(full_analysis, "is_stablecoin", lambda symbol: True)
+    body = ask(client).json()
+    assert body["psychology"] is None and body["drivers"] is None
+    price = [p for p in body["points"] if p["area"] == "price"]
+    assert [p["leans"] for p in price] == ["none", "caution"]
+    assert "0.9300" in price[1]["text"]
 
 
 def test_an_old_reading_does_not_pass_for_today_s():

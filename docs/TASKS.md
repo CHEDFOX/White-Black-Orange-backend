@@ -105,6 +105,8 @@ verified against real data or a real database — not merely scaffolded.
 | Any symbol on demand | done, `POST /predictions` |
 | Ranking stocks against each other | tested, **failed the exam**, left out |
 | Crowd psychology, market drivers, news, earnings dates, economic calendar | done, see [ANALYSIS.md](ANALYSIS.md) |
+| Any coin: small, new, renamed and stablecoins; tested on 181 unseen ones | done |
+| MCX and Indian shares | not done, needs a licensed vendor |
 | Everything in one call | done, `POST /analysis/full` |
 | Results dates and options market in the forecast | done where they passed both tests |
 | Accounts of companies outside the US | not done, needs a paid `EODHD_API_KEY` to build against |

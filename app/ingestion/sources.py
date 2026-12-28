@@ -7,7 +7,7 @@ without the adapter being loaded.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models.enums import DataClassification
@@ -82,6 +82,15 @@ def register_all_known_sources(session: Session) -> dict[str, DataSource]:
     from app.providers.open_series import OPEN_SERIES_PROVIDERS
     from app.providers.sec_edgar import CAPABILITIES as SEC
     from app.providers.yahoo import CAPABILITIES as YAHOO
+
+    known = set(session.execute(select(DataSource.key)).scalars())
+    wanted = {"eodhd", "yahoo_chart", "sec_edgar", "fred", "fixture"}
+    wanted |= {a.capabilities.provider_key for a in OPEN_DATA_PROVIDERS}
+    wanted |= {a.capabilities.provider_key for a in OPEN_SERIES_PROVIDERS}
+    if not wanted <= known:
+        # Two first requests at once would otherwise both add the same source. Once
+        # all are there nothing is locked, so requests do not queue for each other.
+        session.execute(select(func.pg_advisory_xact_lock(func.hashtext("register_sources"))))
 
     out: dict[str, DataSource] = {}
     out["eodhd"] = upsert_data_source(session, EODHD, kind="market_data", priority=10)

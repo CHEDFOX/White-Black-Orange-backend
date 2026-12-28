@@ -169,6 +169,22 @@ def option_expiries(today: dt.date, until: dt.date) -> list[Event]:
     return [e for e in out if today <= e.day <= until]
 
 
+def coin_expiries(today: dt.date, until: dt.date) -> list[Event]:
+    """Last Friday of each month, when most Bitcoin and Ether options end."""
+    out, first = [], today.replace(day=1)
+    while first <= until:
+        following = (first + dt.timedelta(days=32)).replace(day=1)
+        last = following - dt.timedelta(days=1)
+        day = last - dt.timedelta(days=(last.weekday() - 4) % 7)
+        quarter = first.month % 3 == 0
+        out.append(
+            Event(day, "Crypto options expiry" + (" (quarterly)" if quarter else ""), "expiry",
+                  "Most Bitcoin and Ether options end that morning, 08:00 UTC.", "Deribit rules")
+        )
+        first = following
+    return [e for e in out if today <= e.day <= until]
+
+
 _held: dict[str, tuple[float, list[Event]]] = {}
 
 
@@ -179,7 +195,9 @@ def _cached(name: str, load: Callable[[], list[Event]]) -> list[Event]:
     return held[1]
 
 
-def scheduled(today: dt.date, until: dt.date, *, euro: bool) -> tuple[list[Event], list[str]]:
+def scheduled(
+    today: dt.date, until: dt.date, *, euro: bool, coin: bool = False
+) -> tuple[list[Event], list[str]]:
     """Events from ``today`` to ``until``, and what could not be found out."""
     loads: dict[str, Callable[[], list[Event]]] = {
         "Federal Reserve": _fed, "Bureau of Economic Analysis": _bea,
@@ -187,7 +205,7 @@ def scheduled(today: dt.date, until: dt.date, *, euro: bool) -> tuple[list[Event
     }
     if euro:
         loads["European Central Bank"] = _ecb
-    found, missing = option_expiries(today, until), []
+    found, missing = (coin_expiries if coin else option_expiries)(today, until), []
     with ThreadPoolExecutor(len(loads)) as pool:
         jobs = {name: pool.submit(_cached, name, load) for name, load in loads.items()}
         for name, job in jobs.items():

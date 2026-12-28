@@ -328,6 +328,8 @@ class TestOpenData:
         ("key", "symbol", "kind"),
         [
             ("binance", "BTC", InstrumentType.CRYPTO),
+            ("okx_spot", "HYPE", InstrumentType.CRYPTO),
+            ("coingecko", "USDT", InstrumentType.CRYPTO),
             ("ecb", "USDINR", InstrumentType.CURRENCY),
             ("cboe", "VIX", InstrumentType.INDEX),
             ("cboe", "SPX", InstrumentType.INDEX),

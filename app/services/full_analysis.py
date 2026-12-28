@@ -21,6 +21,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.coins import is_stablecoin
 from app.core.logging import get_logger
 from app.core.timeutil import now_utc
 from app.db.models.instrument import Instrument
@@ -193,8 +194,9 @@ def _bar_days(series: SeriesBundle) -> pd.DatetimeIndex:
 
 
 def crowd(session: Session, series: SeriesBundle, market: Market) -> MethodOutcome | None:
-    """Mood and behaviour; None for a volatility index, which *is* a mood."""
-    if market is Market.VOLATILITY:
+    """Mood and behaviour; None for a volatility index, which *is* a mood, and for a
+    coin held at a dollar, which has none."""
+    if market is Market.VOLATILITY or is_stablecoin(series.instrument.symbol):
         return None
     instrument, days = series.instrument, _bar_days(series)
     given = {}
@@ -231,7 +233,11 @@ def options_market(
     return out
 
 
-def dependence(session: Session, series: SeriesBundle, market: Market) -> MethodOutcome:
+def dependence(
+    session: Session, series: SeriesBundle, market: Market
+) -> MethodOutcome | None:
+    if is_stablecoin(series.instrument.symbol):
+        return None
     instrument, days = series.instrument, _bar_days(series)
     given, rates = {}, []
     for driver in drivers_for(market, instrument.symbol, series.currency):
@@ -252,6 +258,26 @@ def dependence(session: Session, series: SeriesBundle, market: Market) -> Method
 
 
 # --- putting it in words ------------------------------------------------------
+
+
+def _peg_points(series: SeriesBundle) -> list[Point]:
+    """For a coin held at a dollar: how well it was held, not where it is heading."""
+    year = series.close[-365:]
+    days = series.timestamps[-365:]
+    gaps = [abs(c - 1) for c in year]
+    worst = max(range(len(year)), key=gaps.__getitem__)
+    now = gaps[-1]
+    return [
+        Point(
+            "price", "caution" if now >= 0.01 else "none",
+            f"It is held at one dollar by its issuer and stands at {year[-1]:.4f}.",
+        ),
+        Point(
+            "price", "caution" if gaps[worst] >= 0.01 else "none",
+            f"Furthest from a dollar in the past {len(year)} days: {year[worst]:.4f} on "
+            f"{days[worst].day} {days[worst]:%b %Y}, judged by daily prices.",
+        ),
+    ]
 
 
 def _price_points(bundle: AnalysisBundle, prediction: Prediction) -> list[Point]:
@@ -305,7 +331,8 @@ def _price_points(bundle: AnalysisBundle, prediction: Prediction) -> list[Point]
 def _years(bundle: AnalysisBundle) -> str:
     if not bundle.period_start or not bundle.period_end:
         return "period"
-    return f"{(bundle.period_end - bundle.period_start).days / 365.25:.0f} years"
+    years = round((bundle.period_end - bundle.period_start).days / 365.25)
+    return "year" if years <= 1 else f"{years} years"
 
 
 def _change(value: float) -> str:
@@ -463,9 +490,12 @@ def wants_euro(instrument: Instrument) -> bool:
 
 
 def _news_and_dates(
-    pool: ThreadPoolExecutor, asked: Question, today: dt.date, euro: bool
+    pool: ThreadPoolExecutor, asked: Question, today: dt.date, euro: bool, coin: bool
 ) -> tuple[Future, Future]:
-    return pool.submit(look_up, asked), pool.submit(scheduled, today, today + AHEAD, euro=euro)
+    return (
+        pool.submit(look_up, asked),
+        pool.submit(scheduled, today, today + AHEAD, euro=euro, coin=coin),
+    )
 
 
 def full_analysis(
@@ -489,7 +519,9 @@ def full_analysis(
     if live:
         asked = question(session, instrument, market, currency)
         with ThreadPoolExecutor(2) as pool:
-            jobs = _news_and_dates(pool, asked, today, wants_euro(instrument))
+            jobs = _news_and_dates(
+                pool, asked, today, wants_euro(instrument), market is Market.CRYPTO
+            )
             missing += refresh(session, instrument, market, currency)
             found, dates = jobs[0].result(), jobs[1].result()
         # What was just stored has to be visible to the reads below.
@@ -526,7 +558,8 @@ def full_analysis(
 
     for outcome in (mood, drivers):
         if outcome is not None and not outcome.ok:
-            missing.append(f"{outcome.display_name}: {outcome.unavailable_reason}.")
+            reason = (outcome.unavailable_reason or "not available").rstrip(".")
+            missing.append(f"{outcome.display_name}: {reason}.")
     if research is not None and research.failed:
         missing.append(f"No answer from: {', '.join(research.failed)}.")
     if not live:
@@ -540,7 +573,8 @@ def full_analysis(
         prediction=prediction, mood=mood, drivers=drivers, research=research, events=events,
         methods=bundle, missing=list(dict.fromkeys(missing)),
         points=[
-            *_price_points(bundle, prediction),
+            *(_peg_points(series) if is_stablecoin(instrument.symbol)
+              else _price_points(bundle, prediction)),
             *_crowd_points(mood, market, instrument.symbol),
             *_driver_points(drivers),
             *_company_points(bundle, prediction), *_news_points(research, market),

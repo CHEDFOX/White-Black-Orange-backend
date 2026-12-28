@@ -27,7 +27,7 @@ curl localhost:8000/api/v1/predictions/record
 
 | Ask for | Example | Needs a key? |
 |---|---|---|
-| Crypto | `BTC`, `ETH/USD` | no |
+| Crypto | `BTC`, `SHIB`, `ETH/USD`, `USDT` | no |
 | Currencies | `USDINR`, `EUR/USD` | no |
 | Volatility and US indices | `VIX`, `GVZ`, `OVX`, `SPX`, `DJX`, `RUT` | no |
 | Oil, gas, gold | `BRENT`, `WTI`, `NATGAS`, `GOLD` | no (gold uses a gold-backed token) |
@@ -35,7 +35,8 @@ curl localhost:8000/api/v1/predictions/record
 | Stocks elsewhere | `BMW.XETRA`, `RELIANCE.NSE` | `EODHD_API_KEY`; whether EODHD still serves India is **not confirmed**, so check with a free key first |
 
 If a symbol could mean two things, pass `market` (`BTC` is a coin by default;
-`"market": "stock"` asks for the fund). An instrument needs 260 days of history.
+`"market": "stock"` asks for the fund). A ticker no stock source has is tried as
+a coin, and the answer says so. An instrument needs 260 days of history.
 
 ## How it was tested
 
@@ -97,6 +98,27 @@ Read the table with these in mind:
 - **5-day volatility-index ranges are a little too narrow**: 73% held, not 80%.
 - The coins are ones that still trade today. That could flatter a direction
   call, which is one more reason none is made.
+
+## Coins it had never seen
+
+The predictor learned from 12 large coins that all still trade. To see whether
+it holds for the rest, `scripts/test_new_coins.py` took coins at random from
+every one Binance has ever listed, 61 of 193 since delisted, and predicted 2024
+to 2026 with weights fitted only on the training data known before each year.
+
+| Ahead | Coins | Better by | 80% range held | Dead coins | Most coins between |
+|---|---|---|---|---|---|
+| 1 day | 181 | +2.8% (t 12.1) | 80% | 79% | 77% and 84% |
+| 5 days | 181 | +1.7% (t 4.8) | 79% | 78% | 74% and 86% |
+| 21 days | 181 | +0.2% (t 0.3) | 79% | 78% | 71% and 86% |
+| 63 days | 178 | -1.1% (t -0.8) | 77% | 76% | 66% and 88% |
+
+So the 1-day and 5-day ranges carry over to small coins, and the longer ones are
+no better than a plain estimate, as for the large coins.
+
+**Small coins fell more often than they rose** in those years: 38% were higher
+21 days later. Leaning down for that reason was tested on 2020-2023, where it
+helped only in 2022 and cost in the other three years, so it is not used.
 
 ## Two upgrades
 

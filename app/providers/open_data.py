@@ -1,11 +1,13 @@
 """Daily prices for the markets EODHD's demo key does not cover, without a key.
 
-Four small adapters over public files and endpoints:
+Six small adapters over public files and endpoints:
 
 =========  ==============================  =====================================
 key        serves                          from
 =========  ==============================  =====================================
 binance    crypto, in USDT                 Binance's market-data-only endpoint
+okx_spot   crypto Binance does not list    OKX's public endpoint
+coingecko  small coins and stablecoins     CoinGecko, one year back
 ecb        currency pairs                  ECB euro reference rates
 cboe       volatility and US indices       Cboe's daily index files
 eia        Brent, WTI, Henry Hub gas       US EIA spot prices, GitHub mirror
@@ -30,6 +32,8 @@ import zipfile
 from typing import NamedTuple
 
 from app.core.calendars import get_calendar
+from app.core.coins import same_coin
+from app.core.config import settings
 from app.core.errors import ProviderError, UnsupportedError
 from app.core.timeutil import UTC, ensure_utc, now_utc
 from app.db.models.enums import AdjustmentBasis, InstrumentType
@@ -95,6 +99,23 @@ BINANCE = _capabilities(
         "One venue's price, not a market-wide average.",
     ),
 )
+OKX_SPOT = _capabilities(
+    "okx_spot", "OKX spot prices", {InstrumentType.CRYPTO},
+    licence="Public market-data endpoint, subject to OKX's terms of use.",
+    attribution="Crypto prices from OKX.",
+    caveats=BINANCE.caveats,
+)
+COINGECKO = _capabilities(
+    "coingecko", "CoinGecko", {InstrumentType.CRYPTO},
+    licence="The free plan is for personal use and wants CoinGecko named; "
+    "a product needs a paid plan.",
+    attribution="Data provided by CoinGecko.",
+    caveats=(
+        "One price a day, averaged over many venues: no intraday range.",
+        "The free plan reaches one year back.",
+        "Several coins can share a ticker; the one with the largest market value is used.",
+    ),
+)
 ECB = _capabilities(
     "ecb", "ECB euro reference rates", {InstrumentType.CURRENCY},
     licence="Free to reuse when the ECB is named as the source.",
@@ -133,14 +154,23 @@ class _DailyProvider(MarketDataProvider):
     probe: str
     batch_note: str | None = None
 
+    calls_per_minute = 60
+
     def __init__(self, client: ProviderHttpClient | None = None) -> None:
         self._client = client or ProviderHttpClient(
             base_url=self.base_url,
             provider_key=self.key,
-            headers={"User-Agent": "StockIntelligencePlatform/0.1"},
-            rate_limit_per_minute=60,
+            headers={"User-Agent": "StockIntelligencePlatform/0.1", **self._key_header()},
+            rate_limit_per_minute=self.calls_per_minute,
         )
         self._cache: dict[str, tuple[float, bytes]] = {}
+
+    def _key_header(self) -> dict[str, str]:
+        return {}
+
+    def reaches(self, symbol: str, day: dt.date) -> bool:
+        """Whether prices go back to ``day``; assumed unless a source can tell."""
+        return True
 
     @abc.abstractmethod
     def _rows(self, symbol: str, start: dt.date, end: dt.date) -> list[Row]:
@@ -230,6 +260,32 @@ class _DailyProvider(MarketDataProvider):
         self._client.close()
 
 
+def _milliseconds(day: dt.date) -> int:
+    return int(dt.datetime.combine(day, dt.time(), tzinfo=UTC).timestamp() * 1000)
+
+
+def _still_traded(opened: list) -> bool:
+    """Whether the newest of these bars, by opening time, is from the past week."""
+    week_ago = _milliseconds(now_utc().date() - dt.timedelta(days=7))
+    return any(int(at) >= week_ago for at in opened)
+
+
+def _coin_instrument(
+    coin: str, provider_symbol: str, name: str, venue: str, venue_name: str,
+    kind: str = InstrumentType.CRYPTO,
+) -> ProviderInstrument:
+    return ProviderInstrument(
+        provider_symbol=provider_symbol,
+        symbol=f"{coin}-USD",
+        name=name,
+        exchange_code=venue,
+        exchange_name=venue_name,
+        currency="USD",
+        instrument_type=kind,
+        timezone="UTC",
+    )
+
+
 class BinanceProvider(_DailyProvider):
     capabilities = BINANCE
     base_url = "https://data-api.binance.vision"
@@ -259,17 +315,24 @@ class BinanceProvider(_DailyProvider):
         if response.status_code == 400:
             return None
         self._check(response)
+        # A pair no longer traded keeps answering, with its last price.
+        if not _still_traded([item[0] for item in response.json()]):
+            return None
         gold = coin in self._GOLD
-        return ProviderInstrument(
-            provider_symbol=f"{coin}USDT",
-            symbol=f"{coin}-USD",
-            name=f"{coin} in US dollars" + (" (gold-backed token)" if gold else ""),
-            exchange_code="BINANCE",
-            exchange_name="Binance",
-            currency="USD",
-            instrument_type=InstrumentType.COMMODITY if gold else InstrumentType.CRYPTO,
-            timezone="UTC",
+        return _coin_instrument(
+            coin, f"{coin}USDT",
+            f"{coin} in US dollars" + (" (gold-backed token)" if gold else ""),
+            "BINANCE", "Binance", InstrumentType.COMMODITY if gold else InstrumentType.CRYPTO,
         )
+
+    def reaches(self, symbol: str, day: dt.date) -> bool:
+        response = self._client.get(
+            self._KLINES,
+            params={"symbol": symbol, "interval": "1d", "limit": 1, "startTime": 0},
+        )
+        self._check(response)
+        page = response.json()
+        return bool(page) and page[0][0] <= _milliseconds(day)
 
     def _check(self, response) -> None:
         if response.status_code != 200:
@@ -279,7 +342,7 @@ class BinanceProvider(_DailyProvider):
             )
 
     def _rows(self, symbol: str, start: dt.date, end: dt.date) -> list[Row]:
-        cursor = int(dt.datetime.combine(start, dt.time(), tzinfo=UTC).timestamp() * 1000)
+        cursor = _milliseconds(start)
         stop = int(dt.datetime.combine(end, dt.time.max, tzinfo=UTC).timestamp() * 1000)
         out: list[Row] = []
         while cursor <= stop:
@@ -299,6 +362,141 @@ class BinanceProvider(_DailyProvider):
             if len(page) < 1000:
                 break
             cursor = page[-1][0] + 86_400_000
+        return out
+
+
+class OkxSpotProvider(_DailyProvider):
+    capabilities = OKX_SPOT
+    base_url = "https://www.okx.com"
+    lag = dt.timedelta(minutes=5)
+    probe = "BTC"
+    calls_per_minute = 300
+    _CANDLES = "/api/v5/market/history-candles"
+    _UNKNOWN = "51001"
+
+    def _page(self, pair: str, **params: str) -> list[list[str]] | None:
+        """Newest first; None when OKX does not trade the pair."""
+        response = self._client.get(
+            self._CANDLES, params={"instId": pair, "bar": "1Dutc", "limit": "100", **params}
+        )
+        try:
+            reply = response.json()
+        except ValueError:
+            reply = {}
+        if reply.get("code") == self._UNKNOWN:
+            return None
+        if response.status_code != 200 or reply.get("code") != "0":
+            raise ProviderError(
+                f"OKX returned status {response.status_code}, code {reply.get('code')}",
+                details={"provider": self.key, "status": response.status_code},
+            )
+        return reply["data"]
+
+    def resolve_instrument(
+        self, symbol: str, *, exchange_hint: str | None = None
+    ) -> ProviderInstrument | None:
+        coin = BinanceProvider.coin(symbol)
+        if not coin.isascii() or not coin.isalnum() or len(coin) > 15:
+            return None
+        page = self._page(f"{coin}-USDT", limit="1") or []
+        if not _still_traded([item[0] for item in page]):
+            return None
+        return _coin_instrument(coin, f"{coin}-USDT", f"{coin} in US dollars", "OKX", "OKX")
+
+    def reaches(self, symbol: str, day: dt.date) -> bool:
+        return bool(self._page(symbol, limit="1", after=str(_milliseconds(day))))
+
+    def _rows(self, symbol: str, start: dt.date, end: dt.date) -> list[Row]:
+        cursor = _milliseconds(end + dt.timedelta(days=1))
+        first = _milliseconds(start)
+        out: list[Row] = []
+        while cursor > first:
+            page = self._page(symbol, after=str(cursor)) or []
+            for item in page:
+                open_, high, low, close = (_number(v) for v in item[1:5])
+                # The last field says whether the day is over.
+                if open_ and high and low and close and item[-1] == "1":
+                    day = dt.datetime.fromtimestamp(int(item[0]) / 1000, tz=UTC).date()
+                    out.append(
+                        Row(day, open_, high, low, close, _number(item[5]) or decimal.Decimal(0))
+                    )
+            if len(page) < 100:
+                break
+            cursor = int(page[-1][0])
+        return out
+
+
+class CoinGeckoProvider(_DailyProvider):
+    capabilities = COINGECKO
+    base_url = "https://api.coingecko.com"
+    lag = dt.timedelta(minutes=30)
+    probe = "USDT"
+    calls_per_minute = 10
+    _REACH = 364  # Days the free plan looks back.
+
+    def __init__(self, client: ProviderHttpClient | None = None) -> None:
+        super().__init__(client)
+        self._known: dict[str, ProviderInstrument] = {}
+
+    def _key_header(self) -> dict[str, str]:
+        key = settings.coingecko_api_key
+        return {"x-cg-demo-api-key": key} if key else {}
+
+    def _checked(self, response):
+        if response.status_code != 200:
+            raise ProviderError(
+                f"CoinGecko returned status {response.status_code}",
+                details={"provider": self.key, "status": response.status_code},
+            )
+        return response.json()
+
+    def resolve_instrument(
+        self, symbol: str, *, exchange_hint: str | None = None
+    ) -> ProviderInstrument | None:
+        """By ticker when first asked, by CoinGecko's own id afterwards."""
+        held = self._known.get(symbol)
+        if held:
+            return held
+        coin = BinanceProvider.coin(symbol)
+        by_ticker = symbol.upper() == symbol
+        params = {"vs_currency": "usd"} | (
+            {"symbols": coin.lower(), "include_tokens": "top"} if by_ticker else {"ids": symbol}
+        )
+        rows = self._checked(self._client.get("/api/v3/coins/markets", params=params))
+        # Nothing stops anyone from issuing a token with a famous ticker.
+        rows = [
+            r for r in rows
+            if (r.get("market_cap") or 0) >= 1_000_000
+            and (not by_ticker or same_coin(coin, r["name"]))
+        ]
+        if not rows:
+            return None
+        best = max(rows, key=lambda r: r["market_cap"])
+        out = _coin_instrument(
+            best["symbol"].upper(), best["id"], best["name"], "COINGECKO", "CoinGecko"
+        )
+        self._known[symbol] = self._known[out.provider_symbol] = out
+        return out
+
+    def _rows(self, symbol: str, start: dt.date, end: dt.date) -> list[Row]:
+        today = now_utc().date()
+        days = min(max((today - start).days + 2, 2), self._REACH)
+        path = f"/api/v3/coins/{symbol}/market_chart"
+        reply = self._checked(self._client.get(
+            path, params={"vs_currency": "usd", "days": str(days), "interval": "daily"}
+        ))
+        traded = {int(at): value for at, value in reply.get("total_volumes", ())}
+        out = []
+        for at, value in reply["prices"]:
+            moment = dt.datetime.fromtimestamp(at / 1000, tz=UTC)
+            price = _number(repr(value))
+            # A point is stamped at midnight, which closes the day before. The
+            # newest one is the price right now and closes nothing.
+            if price is None or moment.time() != dt.time():
+                continue
+            coins = _number(repr((traded.get(int(at)) or 0) / float(price)))
+            day = moment.date() - dt.timedelta(days=1)
+            out.append(Row(day, price, price, price, price, coins or decimal.Decimal(0)))
         return out
 
 
@@ -453,5 +651,5 @@ class EiaProvider(_DailyProvider):
 
 
 OPEN_DATA_PROVIDERS: tuple[type[_DailyProvider], ...] = (
-    BinanceProvider, EcbProvider, CboeProvider, EiaProvider,
+    BinanceProvider, OkxSpotProvider, CoinGeckoProvider, EcbProvider, CboeProvider, EiaProvider,
 )

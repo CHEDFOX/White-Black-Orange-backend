@@ -67,6 +67,7 @@ RUPEE = Driver("Rupees per dollar", "USDINR", Market.FOREX)
 OIL = Driver("Oil", "BRENT", Market.COMMODITY)
 GOLD = Driver("Gold", "XAUUSD", Market.COMMODITY)
 BITCOIN = Driver("Bitcoin", "BTC", Market.CRYPTO)
+COIN_MONEY = Driver("Money held in stablecoins", "STABLECOINS")
 FEAR = Driver("Fear (VIX)", "VIX", Market.INDEX)
 
 _OPTION_INDICES = frozenset({"SPX", "DJX", "RUT", "NSEI"})
@@ -76,7 +77,7 @@ _GOLD_SYMBOLS = frozenset({"XAUUSD", "PAXG-USD"})
 def drivers_for(market: Market, symbol: str, currency: str) -> list[Driver]:
     code = symbol.upper()
     if market is Market.CRYPTO:
-        found = [BITCOIN, US_STOCKS, DOLLAR, REAL_RATE, GOLD]
+        found = [BITCOIN, COIN_MONEY, US_STOCKS, DOLLAR, REAL_RATE, GOLD]
     elif market is Market.FOREX:
         found = [RATE_2Y, US_STOCKS, FEAR, GOLD, OIL, DOLLAR]
         if {code[:3], code[3:]} == {"EUR", "USD"}:

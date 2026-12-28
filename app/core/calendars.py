@@ -40,7 +40,7 @@ _EXCHANGE_SPECS: dict[str, tuple[str | None, str, dt.time, dt.time]] = {
 }
 
 # Venues that never close: a bar is one UTC day, weekends included.
-ALWAYS_OPEN = frozenset({"BINANCE", "CC"})
+ALWAYS_OPEN = frozenset({"BINANCE", "OKX", "COINGECKO", "CC"})
 
 DEFAULT_EXCHANGE = "XNYS"
 

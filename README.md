@@ -110,7 +110,7 @@ python -m scripts.smoke_api
 | **EODHD** | prices, splits, dividends, fundamentals | prices yes, fundamentals no | none (`demo`) or `EODHD_API_KEY` |
 | **SEC EDGAR** | fundamentals, filings, 10.4k instrument universe | **yes, genuinely** | none; `SEC_USER_AGENT` required |
 | **FRED** | 12 macro series | **only with `FRED_API_KEY`** | none, or a free key |
-| **Binance, ECB, Cboe, EIA** | crypto, currencies, VIX and US indices, oil and gas | prices yes | none |
+| **Binance, OKX, CoinGecko, ECB, Cboe, EIA** | crypto, currencies, VIX and US indices, oil and gas | prices yes | none |
 | **Treasury, CFTC, FINRA, Cboe, OKX, alternative.me** | rates, positions, short interest, fear gauges | yes | none |
 | **Yahoo** | prices | no | none; unofficial, fallback only |
 | **fixture** | synthetic prices | yes | tests only, never served |
@@ -149,8 +149,8 @@ Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 ## Tests
 
 ```bash
-pytest                   # 542 tests: unit + database, no network
-pytest -m network        # 24 live provider contract tests
+pytest                   # 575 tests: unit + database, no network
+pytest -m network        # 26 live provider contract tests
 pytest -m database       # the PostgreSQL-backed subset
 ```
 

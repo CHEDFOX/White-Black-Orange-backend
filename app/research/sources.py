@@ -18,6 +18,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
+from app.core.coins import COIN_NAMES, coin_of
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.timeutil import UTC
@@ -50,11 +51,8 @@ _LEGAL_TAIL = re.compile(
     r"[,.]?\s+(inc|incorporated|corp|corporation|company|co|ltd|limited|plc|sa|ag|nv|se|"
     r"holdings?|group|class [a-c]|common stock|adr|the)\.?$", re.I,
 )
-_COINS = {
-    "BTC": "Bitcoin", "ETH": "Ethereum", "SOL": "Solana", "XRP": "XRP", "DOGE": "Dogecoin",
-    "BNB": "BNB", "ADA": "Cardano", "AVAX": "Avalanche", "LINK": "Chainlink", "DOT": "Polkadot",
-    "LTC": "Litecoin", "TRX": "Tron",
-}
+# Added to a name only so that a search finds the coin and not its namesake.
+_WORD = re.compile(r" (crypto|coin|stablecoin)$")
 _MONEY = {
     "USD": ("dollar", "fed"), "EUR": ("euro", "ecb"), "GBP": ("pound", "boe"),
     "INR": ("rupee", "rbi"), "JPY": ("yen", ""), "CHF": ("franc", ""), "CNY": ("yuan", ""),
@@ -87,9 +85,13 @@ def question_for(
     searches: tuple[str, ...]
     banks: tuple[str, ...] = ("fed",)
     if market is Market.CRYPTO:
-        coin = code.removesuffix("-USD")
-        names = tuple(dict.fromkeys((_COINS.get(coin, coin), coin)))
-        searches = (names[0], f"{names[0]} regulation OR ETF")
+        coin = coin_of(code)
+        # A source that knows the coin's name gives it; the others repeat the ticker.
+        given = "" if name.endswith("in US dollars") else name
+        said = COIN_NAMES.get(coin) or given
+        names = tuple(dict.fromkeys((_WORD.sub("", said) or coin, coin)))
+        # Many tickers are also words, so the search says it is about crypto.
+        searches = (said or f"{coin} crypto", f"{said or coin} crypto regulation OR ETF OR hack")
         banks = ()
     elif market is Market.FOREX and len(code) == 6:
         base, quote = code[:3], code[3:]

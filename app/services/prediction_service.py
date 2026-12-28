@@ -16,6 +16,7 @@ import pandas as pd
 from sqlalchemy.orm import Session
 
 from app.core.calendars import get_calendar
+from app.core.coins import is_stablecoin
 from app.db.models.enums import AdjustmentBasis
 from app.db.models.instrument import Instrument
 from app.forecasting.base import ForecastContext
@@ -279,6 +280,12 @@ def predict(
             "This looks at the past with a predictor fitted on data up to "
             f"{fitted_through}, so it is a replay, not a fair test."
         )
+    if is_stablecoin(instrument.symbol):
+        warnings.append(
+            "Its issuer promises to hold this coin at one dollar. The range shows its ordinary "
+            "wobble; it cannot show the promise being broken, which is the real risk. The test "
+            "results quoted come from ordinary coins."
+        )
     if market is Market.OTHER:
         warnings.append("This kind of market was not in the training data.")
     if any(g["expected_sessions"] > 5 for g in series.gaps):
@@ -294,7 +301,9 @@ def predict(
 
     calls = [a for a in answers if a.direction != "none"]
     lead = (
-        f"{instrument.symbol}: leaning {calls[0].direction}."
+        f"{instrument.symbol}: held at one dollar by its issuer, last seen at {price:.4f}."
+        if is_stablecoin(instrument.symbol)
+        else f"{instrument.symbol}: leaning {calls[0].direction}."
         if len({a.direction for a in calls}) == 1
         else f"{instrument.symbol}: mixed, depending on how far ahead you look."
         if calls

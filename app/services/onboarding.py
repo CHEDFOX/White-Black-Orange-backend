@@ -9,24 +9,28 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections import deque
 from dataclasses import dataclass, field
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.calendars import get_calendar
+from app.core.coins import ALSO_LISTED, COIN_NAMES, RENAMED, STABLECOINS, coin_of
 from app.core.errors import (
     NotFoundError,
     PlatformError,
+    ProviderRateLimitError,
     ProviderUnavailableError,
     ValidationError,
 )
 from app.core.logging import get_logger
 from app.core.timeutil import now_utc
-from app.db.models.enums import AdjustmentBasis
+from app.db.models.enums import AdjustmentBasis, InstrumentType
 from app.db.models.instrument import Instrument, InstrumentCoverage
 from app.db.models.market_data import PriceBar
 from app.db.models.provider import DataSource
+from app.forecasting.master.features import MIN_BARS
 from app.forecasting.master.markets import Market, market_of
 from app.ingestion.instruments import (
     find_by_provider_identifier,
@@ -53,8 +57,6 @@ _CURRENCIES = frozenset({
     "CNY", "HKD", "SGD", "KRW", "THB", "IDR", "MYR", "PHP", "ZAR", "TRY", "MXN", "BRL",
     "PLN", "CZK", "HUF", "RON", "ILS", "ISK",
 })
-# Tickers people mean as coins. ``market="stock"`` still reaches the fund.
-_COINS = frozenset({"BTC", "ETH", "SOL", "XRP", "DOGE", "BNB"})
 _COMMODITY_NAMES = {
     "OIL": "BRENT", "CRUDE": "WTI", "GAS": "NATGAS", "GOLD": "XAUUSD", "SILVER": "XAGUSD",
 }
@@ -82,7 +84,8 @@ def guess_market(symbol: str) -> Market:
     pair = text.replace("/", "").replace("-", "")
     if len(pair) == 6 and {pair[:3], pair[3:]} <= _CURRENCIES:
         return Market.FOREX
-    if text in _COINS or text.endswith(("-USD", "/USD", "USDT")):
+    known_coin = text in COIN_NAMES or text in RENAMED or text in STABLECOINS
+    if known_coin or text.endswith(("-USD", "/USD", "USDT")):
         return Market.CRYPTO
     if text.startswith("^") or text in CboeProvider.SERIES:
         return Market.INDEX
@@ -103,7 +106,11 @@ def candidates(symbol: str, market: Market | None = None) -> tuple[str, list[tup
     market = market or guess_market(text)
     if market is Market.CRYPTO:
         coin = BinanceProvider.coin(text)
-        return f"{coin}-USD", [("binance", coin), ("eodhd", f"{coin}-USD.CC")]
+        coin = RENAMED.get(coin, coin)
+        dollars = [("eodhd", f"{coin}-USD.CC"), ("coingecko", coin)]
+        # Binance and OKX quote in USDT, which cannot show a stablecoin leaving a dollar.
+        tokens = [] if coin in STABLECOINS else [("binance", coin), ("okx_spot", coin)]
+        return f"{coin}-USD", [*tokens, *dollars]
     if market is Market.FOREX:
         pair = "".join(ch for ch in text if ch.isalpha())
         return pair, [("ecb", pair), ("eodhd", f"{pair}.FOREX")]
@@ -188,7 +195,41 @@ def _top_up(session: Session, found: Onboarded) -> Onboarded:
 def ensure_instrument(
     session: Session, symbol: str, market: Market | None = None
 ) -> Onboarded:
-    """Return the instrument with current prices, adding it when it is new."""
+    """Return the instrument with current prices, adding it when it is new.
+
+    A ticker no stock source has is tried as a coin, and the notes say which of
+    the two was meant whenever it could have been either.
+    """
+    text = symbol.strip().upper()
+    either = market is None and text.isalnum() and guess_market(text) is Market.STOCK
+    if either and not find_instrument(session, text) and find_instrument(session, f"{text}-USD"):
+        # Found to be a coin before: no need to ask every stock source again.
+        market = Market.CRYPTO
+    try:
+        found = _ensure(session, symbol, market)
+    except NotFoundError as missing:
+        if not either or market is not None:
+            raise
+        try:
+            found = _ensure(session, symbol, Market.CRYPTO)
+        except PlatformError:
+            raise missing from None
+        found.notes.append(f"No stock source has {text}, so this is the coin with that ticker.")
+        return found
+    coin = coin_of(found.instrument.symbol)
+    asked = BinanceProvider.coin(text)
+    if asked in RENAMED and coin == RENAMED[asked]:
+        found.notes.append(f"{asked} now trades as {coin}.")
+    is_coin = found.instrument.instrument_type == InstrumentType.CRYPTO
+    if market is None and is_coin and text == coin and coin in ALSO_LISTED:
+        found.notes.append(
+            f"{coin} was read as the coin. For the listed share or fund with that ticker, "
+            'add "market": "stock".'
+        )
+    return found
+
+
+def _ensure(session: Session, symbol: str, market: Market | None) -> Onboarded:
     name, asks = candidates(symbol, market)
     # Two first requests for one symbol would otherwise both register it.
     session.execute(select(func.pg_advisory_xact_lock(func.hashtext(f"onboard:{name}"))))
@@ -203,7 +244,15 @@ def ensure_instrument(
     active = active_provider_keys()
     tried: list[str] = []
     unreachable = False
-    for key, provider_symbol in asks:
+    # A coin new to one exchange may be old at the next source.
+    needed = now_utc().date() - dt.timedelta(days=MIN_BARS + 5)
+    young: list[tuple[str, str]] = []
+    queue = deque(asks)
+    # Too little history is only settled for when every source has answered:
+    # what is stored now is what this coin is read from later.
+    while queue or (young and not unreachable):
+        settle = not queue
+        key, provider_symbol = queue.popleft() if queue else young.pop(0)
         if key not in active:
             tried.append(f"{key}: not switched on")
             continue
@@ -212,8 +261,14 @@ def ensure_instrument(
         assert source is not None
         try:
             resolved = provider.resolve_instrument(provider_symbol)
+            reaches = None if settle else getattr(provider, "reaches", None)
+            if resolved and reaches and not reaches(resolved.provider_symbol, needed):
+                young.append((key, provider_symbol))
+                continue
         except PlatformError as exc:
-            unreachable = unreachable or isinstance(exc, ProviderUnavailableError)
+            unreachable = unreachable or isinstance(
+                exc, ProviderUnavailableError | ProviderRateLimitError
+            )
             tried.append(f"{key}: {exc.message}")
             continue
         if resolved is None:

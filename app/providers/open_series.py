@@ -382,7 +382,33 @@ class OkxFundingProvider(SeriesProvider):
                 yield day, sum((r[1] for r in rows), decimal.Decimal(0)) * 100
 
 
+class DefiLlamaProvider(SeriesProvider):
+    capabilities = _capabilities(
+        "defillama", "DefiLlama stablecoin supply",
+        "Free public API; ask DefiLlama before showing it in a paid product.",
+        "Stablecoin supply from DefiLlama.",
+        ("Restated by the source when it adds a coin it had missed.",),
+    )
+    base_url = "https://stablecoins.llama.fi"
+
+    def find(self, code: str) -> MacroSeriesSpec | None:
+        if code != "STABLECOINS":
+            return None
+        return MacroSeriesSpec(
+            code, "Dollars held in stablecoins, billions", "daily", "USD billions", "flows", 1
+        )
+
+    def _values(self, code: str, start: dt.date, end: dt.date) -> Iterable[Value]:
+        reply = self._checked(self._client.get("/stablecoincharts/all"), code)
+        today = now_utc().date()
+        for row in reply.json():
+            day = dt.datetime.fromtimestamp(int(row["date"]), tz=UTC).date()
+            value = _decimal((row.get("totalCirculatingUSD") or {}).get("peggedUSD"))
+            if value and day < today:
+                yield day, round(value / 1_000_000_000, 4)
+
+
 OPEN_SERIES_PROVIDERS: tuple[type[SeriesProvider], ...] = (
     TreasuryProvider, CftcProvider, FinraProvider, PutCallProvider,
-    CryptoFearGreedProvider, OkxFundingProvider,
+    CryptoFearGreedProvider, OkxFundingProvider, DefiLlamaProvider,
 )

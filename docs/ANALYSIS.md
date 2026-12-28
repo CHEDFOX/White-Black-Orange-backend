@@ -85,6 +85,14 @@ sign in both halves of the history. The share each one explains is its Shapley
 value, which does not depend on the order they are listed in. Whether a driver
 moves *first* is a separate test, on this history only, and is worded as such.
 
+**Coins** are set against Bitcoin, the dollars held in stablecoins, US stocks,
+the dollar, gold and interest rates. Their options expire on the last Friday of
+the month, not the third.
+
+**Stablecoins** are judged differently: how close the coin is to one dollar and
+the furthest it has been. Mood and drivers mean nothing for them and are left
+out. The range shows ordinary wobble; it cannot show the peg breaking.
+
 ## News and dates
 
 `app/research/`
@@ -125,4 +133,8 @@ time. Reserve Bank of India decision dates are not covered.
 - Accounts and filings are read for companies that report to the US SEC. For
   others, Indian companies included, the analysis says they are missing.
 - Options are known through volatility indices and put/call counts, not chains.
+- What happens on a blockchain (active addresses, coins moving to exchanges).
+  The free sources do not allow commercial use.
+- Commodities on India's MCX: there is no free source that may be shown to
+  others. See [DATA_SOURCES.md](DATA_SOURCES.md#what-to-add-for-full-coverage).
 - Intraday data. Everything here is daily or slower.

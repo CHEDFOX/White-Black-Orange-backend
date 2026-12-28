@@ -83,3 +83,16 @@ def test_no_two_sources_claim_one_series():
     codes = ["UST10Y", "COT_GOLD", "SHORT_AAPL", "PUT_CALL", "CRYPTO_FNG", "FUNDING_BTC", "VIX"]
     claims = [sum(p(answer([])).find(c) is not None for p in s.OPEN_SERIES_PROVIDERS) for c in codes]
     assert claims == [1, 1, 1, 1, 1, 1, 0]
+
+
+def test_stablecoin_supply_is_in_billions_and_leaves_out_today():
+    def row(day, dollars):
+        at = int(dt.datetime.combine(day, dt.time(), tzinfo=UTC).timestamp())
+        return {"date": str(at), "totalCirculatingUSD": {"peggedUSD": dollars, "peggedEUR": 1}}
+
+    today = dt.datetime.now(UTC).date()
+    yesterday = today - dt.timedelta(days=1)
+    found = s.DefiLlamaProvider(
+        answer([row(yesterday, 279_098_048_858.91), row(today, 1.0)])
+    ).fetch_observations("STABLECOINS", start=today - dt.timedelta(days=9))
+    assert [float(o.value) for o in found] == [279.098]

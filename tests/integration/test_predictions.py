@@ -48,6 +48,9 @@ class FakeBinance(BinanceProvider):
             exchange_code="BINANCE", currency="USD", instrument_type="crypto", timezone="UTC",
         )
 
+    def reaches(self, symbol, day):
+        return self.origin <= day
+
     def _rows(self, symbol, start, end):
         self.calls += 1
         if self.down:
