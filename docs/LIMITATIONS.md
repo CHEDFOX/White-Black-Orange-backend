@@ -11,8 +11,9 @@ The ordering is deliberate: the things most likely to mislead come first.
 **No model here has demonstrated profitable trading.** The `master` predictor
 beats the random walk on *how far* a price may move, usually by half a percent
 to three percent, and not at every horizon. On *which way*, only its volatility-index calls passed testing;
-elsewhere it gives odds and no call. It sees daily prices only, so it cannot
-know about earnings, rate decisions or news. [PREDICTOR.md](PREDICTOR.md) has
+elsewhere it gives odds and no call. Beyond daily prices it uses an announced
+results date and, for indices, the options market; news and crowd mood were
+tested and did not predict. [PREDICTOR.md](PREDICTOR.md) has
 the full record, failures included.
 
 The other five models are baselines. Three (`random_walk`,
@@ -50,15 +51,18 @@ analyse here?"
 historical macro analysis uses revised figures. Each affected series discloses
 this on every point-in-time read.
 
-**No options, short-interest, positioning, flow or index-constituent data.**
-Four of the ten bubble signals therefore report unavailable, and they include
-some of the strongest: options positioning, leverage, margin debt, retail
-flows. A low vulnerability score may reflect missing data rather than low risk,
-and the assessment says so.
+**No options chains, margin debt, retail flows or index constituents.** The
+bubble check's concentration signal is always unavailable, and its options
+signal exists only for the few markets with a published volatility index, in
+the full analysis. A low vulnerability score may reflect missing data rather
+than low risk, and the assessment says so.
 
-**No news or filings text analysis.** Event timelines contain corporate actions
-and filing metadata only. No sentiment is computed anywhere, so no claim about
-investor psychology is made.
+**News is read by word lists.** They take the right side of a headline most of
+the time and miss irony, context and anything a headline leaves out. The text
+of filings is not read, only what kind of filing it is.
+
+**Crowd mood describes, it does not predict.** Neither does news tone. Both were
+tested; [ANALYSIS.md](ANALYSIS.md) has the results.
 
 **Intraday depth depends entirely on the configured provider.** The seeded
 state holds daily bars only, and a request for minute bars is refused with an

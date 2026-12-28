@@ -22,6 +22,10 @@ def configure_logging() -> None:
         stream=sys.stdout,
         level=getattr(logging, settings.log_level, logging.INFO),
     )
+    # These log every request's full address, and some providers take their API
+    # key in it. Failures are logged by our own client, without the query.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
     processors: list = [
         structlog.contextvars.merge_contextvars,

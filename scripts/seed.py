@@ -29,6 +29,7 @@ from app.ingestion.sources import register_all_known_sources
 from app.providers.eodhd import DEMO_SYMBOLS, EodhdProvider
 from app.providers.fred import FredProvider
 from app.providers.sec_edgar import SecEdgarProvider
+from app.services.full_analysis import refresh_nightly
 
 log = get_logger(__name__)
 
@@ -88,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-prices", action="store_true")
     parser.add_argument("--skip-fundamentals", action="store_true")
     parser.add_argument("--skip-macro", action="store_true")
+    parser.add_argument("--skip-conditions", action="store_true")
     args = parser.parse_args(argv)
 
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
@@ -185,6 +187,11 @@ def main(argv: list[str] | None = None) -> int:
                     f"vintages={report.has_vintages} status={report.status}"
                 )
             fred.close()
+
+        if not args.skip_conditions:
+            print("\n--- what markets depend on, and what their crowds are doing ---")
+            for note in refresh_nightly(session):
+                print(f"  {note}")
 
     print("\nseed complete")
     return 0

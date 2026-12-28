@@ -18,7 +18,8 @@ from app.core.logging import get_logger
 from app.db.models.enums import JobStatus
 from app.db.models.macro import EconomicObservation, EconomicSeries
 from app.db.models.provider import DataSource
-from app.providers.fred import FredProvider, MacroSeriesSpec
+from app.providers.fred import FredProvider, MacroObservation, MacroSeriesSpec
+from app.providers.open_series import SeriesProvider
 
 log = get_logger(__name__)
 
@@ -80,27 +81,35 @@ def upsert_series(
 def ingest_series(
     session: Session,
     *,
-    provider: FredProvider,
+    provider: FredProvider | SeriesProvider,
     data_source: DataSource,
     series_code: str,
     start: dt.date | None = None,
     end: dt.date | None = None,
+    observations: list[MacroObservation] | None = None,
 ) -> MacroReport:
-    """Ingest one macro series, preserving vintages when they are available."""
+    """Ingest one macro series, preserving vintages when they are available.
+
+    ``observations`` skips the fetch, for a caller that has already made it.
+    """
     spec = provider.series_spec(series_code)
     report = MacroReport(series_code=spec.code, has_vintages=provider.has_vintages)
     series = upsert_series(
         session, data_source=data_source, spec=spec, has_vintages=provider.has_vintages
     )
 
-    observations = provider.fetch_observations(spec.code, start=start, end=end)
+    if observations is None:
+        observations = provider.fetch_observations(spec.code, start=start, end=end)
     if not observations:
         report.status = JobStatus.PARTIAL
-        report.notes.append(f"FRED returned no observations for {spec.code}")
+        report.notes.append(f"{provider.key} returned no observations for {spec.code}")
         return report
 
     existing_rows = session.execute(
-        select(EconomicObservation).where(EconomicObservation.series_id == series.id)
+        select(EconomicObservation).where(
+            EconomicObservation.series_id == series.id,
+            EconomicObservation.event_time >= min(o.event_time for o in observations),
+        )
     ).scalars().all()
     existing_by_key = {(r.event_time, r.revision): r for r in existing_rows}
 
@@ -147,7 +156,7 @@ def ingest_series(
 
     session.flush()
 
-    if not provider.has_vintages:
+    if isinstance(provider, FredProvider) and not provider.has_vintages:
         report.notes.append(
             f"{spec.code} was ingested without revision vintages because no "
             "FRED_API_KEY is configured. Availability timestamps are estimated "

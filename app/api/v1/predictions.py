@@ -12,10 +12,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import CommonGuards, get_db, parse_as_of
 from app.api.schemas.common import ApiModel
 from app.forecasting.master.engine import earned
-from app.forecasting.master.markets import PROFILES, Drift, Market
+from app.forecasting.master.markets import PROFILES, Drift, Market, market_of
 from app.forecasting.master.model import load_weights
 from app.pit.availability import AsOf
 from app.services.data_access import resolve_instrument
+from app.services.full_analysis import refresh_for_forecast
 from app.services.onboarding import ensure_instrument
 from app.services.prediction_service import Prediction, predict
 
@@ -45,6 +46,9 @@ class HorizonOut(ApiModel):
     chance_above: float | None
     text: str
     evidence: dict
+    sharpened_by: str = Field(
+        description="What improved the range beyond the price: options market, results date."
+    )
     forecast_id: uuid.UUID | None
 
 
@@ -62,7 +66,7 @@ class PredictionOut(ApiModel):
     disclaimer: str = DISCLAIMER
 
 
-def _out(found: Prediction, extra: list[str] | None = None) -> PredictionOut:
+def prediction_out(found: Prediction, extra: list[str] | None = None) -> PredictionOut:
     return PredictionOut(
         instrument_id=found.instrument.id,
         symbol=found.instrument.symbol,
@@ -100,9 +104,14 @@ def create(request: PredictionRequest = Body(), db: Session = Depends(get_db)) -
     found = ensure_instrument(db, request.symbol, request.market)
     # Keep the prices even if there turn out to be too few to predict from.
     db.commit()
-    result = predict(db, found.instrument, as_of=AsOf.now(), above=request.above, store=True)
+    instrument = found.instrument
+    market = market_of(instrument.instrument_type, instrument.symbol)
+    notes = [
+        *found.notes, *refresh_for_forecast(db, instrument, market, instrument.currency)
+    ]
+    result = predict(db, instrument, as_of=AsOf.now(), above=request.above, store=True)
     db.commit()
-    return _out(result, found.notes)
+    return prediction_out(result, notes)
 
 
 @router.get("/record", summary="What has been tested, and how it did")
@@ -121,6 +130,7 @@ def record() -> dict:
                     "direction_passed": profile.drift != Drift.NONE
                     and earned(entry["evidence"], "direction"),
                     **entry["evidence"],
+                    "with_options_market": _upgrade(entry.get("fear", {}).get("evidence")),
                 }
                 for label, entry in horizons.items()
             },
@@ -131,10 +141,18 @@ def record() -> dict:
         "how_to_read": (
             "skill is the improvement over the platform's random-walk forecast; _t is how many "
             "standard errors that is from luck, and 2 is the pass mark. A skill counts only if "
-            "it passed on the years before the exam and again on the exam."
+            "it passed on the years before the exam and again on the exam. sharper is the same "
+            "for an upgrade against the plain predictor; one that did not pass is not used."
         ),
         "markets": markets,
+        "with_results_date": {
+            label: _upgrade(kinds["announced"]) for label, kinds in weights["reports"].items()
+        },
     }
+
+
+def _upgrade(evidence: dict | None) -> dict | None:
+    return evidence and {"passed": earned(evidence, "sharper"), **evidence}
 
 
 @router.get("/{identifier}", response_model=PredictionOut, summary="Predict a stored instrument")
@@ -146,4 +164,4 @@ def read(
 ) -> PredictionOut:
     """Predict from stored prices only: nothing is fetched and nothing is saved."""
     instrument = resolve_instrument(db, identifier, as_of=as_of)
-    return _out(predict(db, instrument, as_of=as_of, above=above))
+    return prediction_out(predict(db, instrument, as_of=as_of, above=above))

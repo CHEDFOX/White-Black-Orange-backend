@@ -1,5 +1,9 @@
 """The master predictor as a registered model.
 
+It starts from the price alone. Two things known beforehand can sharpen that,
+each only where it proved itself against the plain range: how much the options
+market is charging for protection, and an announced earnings day.
+
 Every fitted number comes from ``weights.json``, and beside each sits the
 record that number earned: walk-forward before 2024, then one exam on
 2024-2026. :func:`earned` turns that record into permission. A skill that did
@@ -12,6 +16,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 
 from app.core.errors import InsufficientDataError
 from app.db.models.enums import ForecastTarget
@@ -23,9 +28,11 @@ from app.forecasting.base import (
     ModelSpec,
     register_model,
 )
+from app.forecasting.master.fear import FEAR_FEATURES
 from app.forecasting.master.features import MIN_BARS, compute
 from app.forecasting.master.markets import PROFILES, Drift, Market
 from app.forecasting.master.model import Fit, load_weights
+from app.forecasting.master.reports import ReportOutlook, widen
 
 MODEL_KEY = "master"
 # Below this the odds are too close to even to be called a direction. The hit
@@ -38,6 +45,8 @@ _MIN_T = 2.0
 _RECORD_KEYS = {
     "skill": ("skill", "skill_t"),
     "direction": ("direction_skill", "direction_t"),
+    # An upgrade's improvement on the plain predictor.
+    "sharper": ("sharper", "sharper_t"),
 }
 
 
@@ -58,14 +67,32 @@ class Reading:
     record: dict
     centre: float
     sigma: float
+    # The record of the plain predictor: direction never comes from an upgrade.
+    plain_record: dict
+    # What sharpened the range: "fear", "reports", or nothing.
+    upgrade: str = ""
+    # An announced report falls inside the horizon.
+    report_inside: bool = False
+    # With a report inside but the adjustment unearned at this horizon: the
+    # range it would have given, and the record behind it.
+    wider_sigma: float | None = None
+    wider_record: dict | None = None
 
     @property
     def range_earned(self) -> bool:
         return earned(self.record, "skill")
 
     @property
+    def held(self) -> float:
+        """Share of 80% ranges like this one that held in the exam."""
+        exam = self.record["exam"]
+        if self.upgrade == "reports" and self.report_inside:
+            return exam["report_inside_80"]
+        return exam["inside_80"]
+
+    @property
     def direction_earned(self) -> bool:
-        return self.fit.drift != Drift.NONE and earned(self.record, "direction")
+        return self.fit.drift != Drift.NONE and earned(self.plain_record, "direction")
 
     @property
     def chance_up(self) -> float:
@@ -93,7 +120,7 @@ class Reading:
 class MasterForecaster(Forecaster):
     spec = ModelSpec(
         key=MODEL_KEY,
-        version="1.0.0",
+        version="1.1.0",
         family="multi_market",
         display_name="Master predictor",
         description=(
@@ -106,13 +133,14 @@ class MasterForecaster(Forecaster):
         min_observations=MIN_BARS,
         limitations=(
             "It predicts how far a price may move much better than which way.",
-            "It sees prices only: no news, earnings dates or economic calendar.",
+            "It reads prices, announced earnings dates and, for indices a day ahead, the "
+            "options market. News and economic data were tested and did not help.",
             "Its weights were fitted on history up to their data date, so replaying it on "
             "earlier prices is not an out-of-sample test. The exam record is.",
             "Tested on daily closes, before any trading cost.",
         ),
         invalidation_conditions=(
-            "A known event inside the horizon, such as earnings or a rate decision.",
+            "An event it was not told about, such as an unscheduled announcement.",
             "A trading halt, delisting, currency peg break or redenomination.",
         ),
         assumptions=(
@@ -132,11 +160,19 @@ class MasterForecaster(Forecaster):
         ranged = len(context.high) == len(context.close) == len(context.low) and any(
             h > lo for h, lo in zip(context.high[-21:], context.low[-21:], strict=True)
         )
-        row = compute(
-            context.close,
-            context.high if ranged else None,
-            context.low if ranged else None,
-        ).iloc[-1:]
+        prices: list = [np.asarray(context.close, dtype=float)]
+        if ranged:
+            prices += [np.asarray(context.high, dtype=float), np.asarray(context.low, dtype=float)]
+        row = compute(*prices).iloc[-1:]
+
+        record = entry["evidence"]
+        extra: dict = {}
+        fear = context.extras.get("fear")
+        if fear and "fear" in entry and earned(entry["fear"]["evidence"], "sharper"):
+            fit = Fit.from_dict(entry["fear"]["fit"])
+            record = entry["fear"]["evidence"]
+            row = row.assign(**{name: fear[name] for name in FEAR_FEATURES})
+            extra["upgrade"] = "fear"
         sigma = float(fit.sigma(row)[0])
         if not (row["base"].iloc[0] > 0 and math.isfinite(sigma)):
             raise InsufficientDataError(
@@ -144,8 +180,33 @@ class MasterForecaster(Forecaster):
                 "movement to measure a forecast against",
                 details={"model": self.spec.key},
             )
+
+        outlook: ReportOutlook | None = context.extras.get("reports")
+        tested = load_weights().get("reports", {}).get(horizon, {}).get("announced")
+        if market is Market.STOCK and ranged and outlook and outlook.announced_in and tested:
+            inside = outlook.announced_in <= fit.bars
+            allowed = self._with_report(prices, outlook, fit, float(inside))
+            if earned(tested, "sharper"):
+                sigma, record = allowed, tested
+                extra = {"upgrade": "reports", "report_inside": inside}
+            elif inside:
+                extra |= {
+                    "report_inside": True, "wider_sigma": allowed, "wider_record": tested,
+                }
         centre = float(fit.centre(row, np.array([sigma]))[0])
-        return Reading(market, fit, entry["evidence"], centre, sigma)
+        return Reading(market, fit, record, centre, sigma, entry["evidence"], **extra)
+
+    @staticmethod
+    def _with_report(
+        prices: list[np.ndarray], outlook: ReportOutlook, fit: Fit, reports: float
+    ) -> float:
+        """The range when ``reports`` earnings days fall inside the horizon."""
+        close, high, low = prices
+        ordinary: pd.DataFrame = compute(*outlook.history.ordinary(high, low, close)).iloc[-1:]
+        k = outlook.history.multiplier(len(close) - 1)
+        return float(
+            widen(fit.sigma(ordinary), fit.bars, np.array([reports]), np.array([k]))[0]
+        )
 
     def forecast(self, context: ForecastContext, horizon: str) -> ForecastDistribution:
         reading = self.read(context, horizon)
@@ -157,6 +218,10 @@ class MasterForecaster(Forecaster):
             warnings.append(
                 f"At this horizon the range for {profile.display_name.lower()} did not beat a "
                 "plain one-year volatility estimate in both tests."
+            )
+        if reading.wider_sigma is not None:
+            warnings.append(
+                "Results are due inside this horizon and the range does not allow for them."
             )
         if reading.fit.drift != Drift.NONE and not reading.direction_earned:
             warnings.append("The lean in the central estimate did not pass both tests.")
@@ -174,6 +239,12 @@ class MasterForecaster(Forecaster):
                 {"factor": "market", "value": str(reading.market)},
                 {"factor": "expected_move", "value": spread},
                 {"factor": "centre", "value": reading.centre, "basis": str(reading.fit.drift)},
+                # Enough to repeat the forecast: these are not in the price history.
+                {"factor": "upgrade", "value": reading.upgrade or "none",
+                 "fear": context.extras.get("fear"),
+                 "report_in_sessions": getattr(
+                     context.extras.get("reports"), "announced_in", None
+                 )},
             ],
             observations_used=len(context),
             warnings=warnings,

@@ -79,6 +79,7 @@ def register_all_known_sources(session: Session) -> dict[str, DataSource]:
     from app.providers.fixture import CAPABILITIES as FIXTURE
     from app.providers.fred import _capabilities as fred_caps
     from app.providers.open_data import OPEN_DATA_PROVIDERS
+    from app.providers.open_series import OPEN_SERIES_PROVIDERS
     from app.providers.sec_edgar import CAPABILITIES as SEC
     from app.providers.yahoo import CAPABILITIES as YAHOO
 
@@ -96,4 +97,7 @@ def register_all_known_sources(session: Session) -> dict[str, DataSource]:
         out[caps.provider_key] = upsert_data_source(
             session, caps, kind="market_data", priority=20
         )
+    for series_adapter in OPEN_SERIES_PROVIDERS:
+        caps = series_adapter.capabilities
+        out[caps.provider_key] = upsert_data_source(session, caps, kind="macro", priority=20)
     return out

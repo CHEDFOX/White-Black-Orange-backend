@@ -182,12 +182,12 @@ def limitations() -> dict:
             "source has.",
             "Macro series are stored without revision vintages unless FRED_API_KEY "
             "is configured, so historical macro analysis uses revised figures.",
-            "No options, short-interest, positioning, flow or index-constituent "
-            "data is ingested, so the signals that depend on them report as "
-            "unavailable rather than as benign.",
+            "No option chains, margin debt, retail flows or index constituents are "
+            "ingested, so the signals that depend on them report as unavailable "
+            "rather than as benign.",
             "Intraday history depends entirely on the configured provider's depth.",
-            "No news or filings text analysis is active in this build, so event "
-            "timelines are limited to corporate actions and filing metadata.",
+            "News is searched live and read by word lists: headlines, not whole "
+            "articles. Neither its tone nor crowd mood predicted prices in testing.",
         ],
         "analysis": [
             "Regime labels are estimates from an explicit rule, not observations.",

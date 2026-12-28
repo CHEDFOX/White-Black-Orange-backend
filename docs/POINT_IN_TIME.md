@@ -126,8 +126,10 @@ split announced on 1 June with an ex-date of 1 July was actionable information
 in June, and dating it to July would understate what the market knew. Where no
 announcement date exists, the ex-date is used and the ingestion report says so.
 
-The limitation: no news provider is configured in this build, so event
-timelines contain filings and corporate actions only.
+An announced results date is stored when we learn it. If the company moves it,
+the old date is kept as what was believed until then.
+
+News headlines are searched live and not stored, so a past analysis has none.
 
 ## The tests that make this checkable
 

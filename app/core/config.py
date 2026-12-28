@@ -78,6 +78,14 @@ class Settings(BaseSettings):
     sec_enabled: bool = True
     sec_rate_limit_per_second: float = 8.0
 
+    # --- research -------------------------------------------------------------
+    # Google News and Yahoo headline feeds need no key but are for personal use.
+    # Before showing results to others, switch them off and set a source below.
+    news_feeds_enabled: bool = True
+    # A SearXNG instance with the json format on (search.formats).
+    web_searxng_url: str | None = None
+    brave_search_key: str | None = None
+
     # --- LLM (optional; explanation only, never a source of figures) ---------
     llm_provider: Literal["null", "anthropic"] = "null"
     anthropic_api_key: str | None = None

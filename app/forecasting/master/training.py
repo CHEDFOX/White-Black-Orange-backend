@@ -13,6 +13,14 @@ The order matters more than the models:
 Data comes as one CSV per series, ``<market>__<symbol>.csv``, with ``date`` and
 ``close`` and optionally ``high`` and ``low``. The files are not kept in the
 repository: most sources do not allow redistribution.
+
+Two upgrades are judged against the plain predictor on the same rows, by the
+same rules. They need a second folder:
+
+* ``fear/<index>.csv`` (``date``, ``close``) and ``fear_map.csv`` (``symbol``,
+  ``index``, ``lag_days``) for :mod:`fear`;
+* ``filings/<symbol>.csv`` (``form``, ``items``, ``accepted_at``) for
+  :mod:`reports`.
 """
 
 from __future__ import annotations
@@ -25,6 +33,7 @@ import pandas as pd
 from scipy.stats import norm
 
 from app.forecasting.base import DEFAULT_QUANTILES
+from app.forecasting.master.fear import FEAR_FEATURES, as_known, fear_features
 from app.forecasting.master.features import (
     LEVEL_FEATURES,
     MIN_BARS,
@@ -33,6 +42,13 @@ from app.forecasting.master.features import (
 )
 from app.forecasting.master.markets import PROFILES, SHARED_MARKETS, Drift, Market
 from app.forecasting.master.model import LEVELS, Fit, centre_matrix, range_matrix
+from app.forecasting.master.reports import (
+    Filing,
+    ReportHistory,
+    reaction_rows,
+    report_times,
+    widen,
+)
 
 EXAM_START = pd.Timestamp("2024-01-01")
 HORIZON_BARS: dict[str, int] = {"1d": 1, "5d": 5, "1mo": 21, "3mo": 63}
@@ -45,6 +61,10 @@ BLEND: dict[str, float] = {"1d": 1.0, "5d": 0.7, "1mo": 0.7, "3mo": 0.7}
 # Part of the index's past reward that is expected to continue.
 PREMIUM_KEPT = 1.0
 PULL_KEPT = 0.75
+# The options market helped every market it speaks for except crypto.
+FEAR_MARKETS: tuple[Market, ...] = tuple(m for m in SHARED_MARKETS if m is not Market.CRYPTO)
+# A report is one day in the window; past a week it is lost in the rest.
+REPORT_HORIZONS = ("1d", "5d")
 
 
 def load_panel(folder: Path) -> pd.DataFrame:
@@ -76,6 +96,23 @@ def load_panel(folder: Path) -> pd.DataFrame:
     return panel[panel["base"] > 0].dropna(subset=needed).reset_index(drop=True)
 
 
+def add_fear(panel: pd.DataFrame, conditions: Path) -> pd.DataFrame:
+    """Join each series with the fear index that speaks for it, as known that day."""
+    chosen = pd.read_csv(conditions / "fear_map.csv").set_index("symbol")
+    features = {}
+    for name in chosen["index"].unique():
+        raw = pd.read_csv(conditions / "fear" / f"{name}.csv", parse_dates=["date"])
+        raw = raw[raw["close"] > 0].drop_duplicates("date").set_index("date").sort_index()
+        features[name] = fear_features(raw["close"])
+    panel = panel.assign(**dict.fromkeys(FEAR_FEATURES, np.nan))
+    for symbol, rows in panel.groupby("symbol").groups.items():
+        if symbol in chosen.index:
+            name, lag = chosen.loc[symbol, ["index", "lag_days"]]
+            moments = pd.DatetimeIndex(panel.loc[rows, "date"]) - pd.Timedelta(days=int(lag))
+            panel.loc[rows, list(FEAR_FEATURES)] = as_known(features[name], moments).to_numpy()
+    return panel
+
+
 def rows_for(panel: pd.DataFrame, label: str) -> pd.DataFrame:
     """Rows with a known outcome; every fifth bar beyond one day, as they overlap."""
     rows = panel.dropna(subset=[f"y_{label}", f"rv_{label}"])
@@ -105,6 +142,7 @@ def fit(
     drift: Drift,
     premium: float = 0.0,
     use_level: bool = True,
+    use_fear: bool = False,
     blend: float | None = None,
     own: pd.DataFrame | None = None,
 ) -> Fit:
@@ -119,9 +157,12 @@ def fit(
     year = train["v252"].to_numpy()
     moved = train[f"rv_{label}"].to_numpy()
     moved = np.maximum(moved, np.quantile(moved, 0.05)) - year
-    weights = ridge(range_matrix(train, use_level=use_level), moved, 1e-3, weight)
+    matrix = range_matrix(train, use_level=use_level, use_fear=use_fear)
+    weights = ridge(matrix, moved, 1e-3, weight)
 
-    out = Fit(bars, weights.tolist(), use_level, share, [], 1.0, drift, premium)
+    out = Fit(
+        bars, weights.tolist(), use_level, share, [], 1.0, drift, premium, use_fear=use_fear
+    )
     if own is not None:
         train, weight = own, np.ones(len(own))
         outcome = train[f"y_{label}"].to_numpy()
@@ -176,14 +217,20 @@ def fit_market(
     *,
     premium: float,
     without: Market | None = None,
+    use_fear: bool = False,
 ) -> Fit | None:
     """Fit ``market`` as its profile says; None when there is too little history.
 
     ``without`` keeps one market out of the shared fit, to test how the
-    predictor does on a market it has never seen.
+    predictor does on a market it has never seen. ``use_fear`` learns from the
+    rows that have a fear index, and from that index too.
     """
     profile = PROFILES[market]
-    sources = [m for m in SHARED_MARKETS if m != without] if profile.shared else [market]
+    if use_fear:
+        history = history.dropna(subset=list(FEAR_FEATURES))
+        sources = list(FEAR_MARKETS)
+    else:
+        sources = [m for m in SHARED_MARKETS if m != without] if profile.shared else [market]
     train = history[history["market"].isin(sources)]
     own = history[history["market"] == market] if profile.own_shape else None
     if len(train) < 500 or (own is not None and len(own) < 500):
@@ -194,6 +241,8 @@ def fit_market(
         drift=profile.drift,
         premium=PREMIUM_KEPT * premium,
         use_level=not profile.shared,
+        use_fear=use_fear,
+        blend=1.0 if use_fear else None,
         own=own,
     )
 
@@ -236,6 +285,122 @@ def unseen_market(
         if model is not None and len(test) >= 10:
             out.append(predict(model, test, label))
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
+
+
+def with_fear(
+    panel: pd.DataFrame, market: Market, label: str, *, first: int, last: int
+) -> pd.DataFrame:
+    """The fear-reading fit beside the plain one (``score_plain``), same rows."""
+    rows = rows_for(panel, label)
+    out = []
+    for year in range(first, last + 1):
+        start, end = pd.Timestamp(year, 1, 1), pd.Timestamp(year + 1, 1, 1)
+        test = rows[
+            (rows["market"] == market) & (rows["date"] >= start) & (rows["date"] < end)
+        ].dropna(subset=list(FEAR_FEATURES))
+        if len(test) < 10:
+            continue
+        history = rows[rows[f"known_{label}"] < start]
+        premium = equity_premium(panel, start)
+        plain = fit_market(history, market, label, premium=premium)
+        fearful = fit_market(history, market, label, premium=premium, use_fear=True)
+        if plain is None or fearful is None:
+            continue
+        scored = predict(fearful, test, label)
+        scored["score_plain"] = predict(plain, test, label)["score"]
+        out.append(scored)
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
+
+
+def load_reports(prices: Path, conditions: Path) -> dict[str, tuple[ReportHistory, pd.DataFrame]]:
+    """Per company: its report history, and features with report days made ordinary."""
+    out = {}
+    for path in sorted((conditions / "filings").glob("*.csv")):
+        raw = pd.read_csv(prices / f"stock__{path.stem}.csv", parse_dates=["date"])
+        raw = raw.drop_duplicates("date").sort_values("date").reset_index(drop=True)
+        filed = pd.read_csv(path, dtype=str, keep_default_na=False)
+        moments = report_times(
+            [
+                Filing(f, i, dt.datetime.fromisoformat(at))
+                for f, i, at in filed.itertuples(index=False)
+            ]
+        )
+        close = raw["close"].to_numpy()
+        history = ReportHistory(close, reaction_rows(raw["date"].dt.date.tolist(), moments))
+        out[path.stem] = (
+            history,
+            compute(*history.ordinary(raw["high"].to_numpy(), raw["low"].to_numpy(), close)),
+        )
+    return out
+
+
+def with_reports(
+    panel: pd.DataFrame,
+    reports: dict[str, tuple[ReportHistory, pd.DataFrame]],
+    label: str,
+    *,
+    first: int,
+    last: int,
+    announced: bool,
+) -> pd.DataFrame:
+    """Ranges that allow for earnings days, beside the same fit without (``score_plain``).
+
+    ``announced`` gives the predictor the true date, as when a company has
+    published it; otherwise it has only the odds from past dates.
+    """
+    bars = HORIZON_BARS[label]
+    rows = rows_for(panel, label)
+    out = []
+    for year in range(first, last + 1):
+        start, end = pd.Timestamp(year, 1, 1), pd.Timestamp(year + 1, 1, 1)
+        model = fit_market(
+            rows[rows[f"known_{label}"] < start],
+            Market.STOCK,
+            label,
+            premium=equity_premium(panel, start),
+        )
+        for symbol, (history, ordinary) in reports.items():
+            test = rows[
+                (rows["symbol"] == symbol) & (rows["date"] >= start) & (rows["date"] < end)
+            ]
+            if model is None or len(test) < 10:
+                continue
+            at = test["row"].to_numpy()
+            clean = ordinary.iloc[at]
+            held = np.array([((history.rows > r) & (history.rows <= r + bars)).sum() for r in at])
+            due = held if announced else np.array([history.expected(r, bars) for r in at])
+            k = np.array([history.multiplier(r) for r in at])
+            outcome = test[f"y_{label}"].to_numpy()
+            sigma = widen(model.sigma(clean), bars, due, k)
+            q = model.quantiles(model.centre(clean, sigma), sigma, _Q)
+            plain = predict(model, test, label)
+            out.append(
+                plain.assign(
+                    score_plain=plain["score"],
+                    plain80=plain["in80"],
+                    score=crps(q, outcome),
+                    in80=(outcome >= q[:, 1]) & (outcome <= q[:, 5]),
+                    in90=(outcome >= q[:, 0]) & (outcome <= q[:, 6]),
+                    held=held > 0,
+                )
+            )
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
+
+
+def upgrade_evidence(scored: pd.DataFrame, bars: int) -> dict:
+    """An upgrade's record: the usual one, and its improvement on the plain fit."""
+    out = evidence(scored, bars)
+    if not scored.empty:
+        sharper, t = gain(scored, "score", "score_plain", bars)
+        out |= {"sharper": round(sharper, 4), "sharper_t": round(t, 1)}
+    if "held" in scored:
+        inside = scored[scored["held"]]
+        out |= {
+            "report_windows": len(inside),
+            "report_inside_80": round(float(inside["in80"].mean()), 3),
+            "report_inside_80_before": round(float(inside["plain80"].mean()), 3),
+        }
+    return out
 
 
 def gain(scored: pd.DataFrame, better: str, worse: str, bars: int) -> tuple[float, float]:

@@ -25,6 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.analysis.registry import MethodInput
+from app.core.calendars import ALWAYS_OPEN
 from app.core.config import settings
 from app.core.errors import InsufficientDataError, NotFoundError
 from app.core.logging import get_logger
@@ -72,6 +73,12 @@ class SeriesBundle:
         return self.timestamps[-1] if self.timestamps else None
 
     @property
+    def bars_per_year(self) -> int:
+        """Coins trade every day of the year; everything annualised depends on it."""
+        always_open = self.instrument.calendar_code in ALWAYS_OPEN
+        return 365 if always_open else settings.trading_days_per_year
+
+    @property
     def has_defects(self) -> bool:
         return bool(self.gaps) or any(
             i["severity"] == DataQualitySeverity.ERROR for i in self.quality_issues
@@ -114,7 +121,7 @@ class SeriesBundle:
                     series={k: tuple(v) for k, v in (series or {}).items()},
                     resolution=self.resolution,
                     currency=self.currency,
-                    trading_days_per_year=settings.trading_days_per_year,
+                    trading_days_per_year=self.bars_per_year,
                     as_of=self.as_of.cutoff,
                 )
 
@@ -130,7 +137,7 @@ class SeriesBundle:
             series={k: tuple(v) for k, v in (series or {}).items()},
             resolution=self.resolution,
             currency=self.currency,
-            trading_days_per_year=settings.trading_days_per_year,
+            trading_days_per_year=self.bars_per_year,
             as_of=self.as_of.cutoff,
         )
 

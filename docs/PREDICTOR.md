@@ -98,7 +98,30 @@ Read the table with these in mind:
 - The coins are ones that still trade today. That could flatter a direction
   call, which is one more reason none is made.
 
+## Two upgrades
+
+Two things known in advance were tested against the plain predictor, on the same
+rows and by the same rule: better by two standard errors in both periods.
+
+| Upgrade | Where | Before 2024 | 2024-2026 | Used? |
+|---|---|---|---|---|
+| **An announced results date** | stocks, 1 day | +1.1% (t 8.3) | +0.8% (t 3.1) | **yes** |
+| | stocks, 5 days | +0.7% (t 2.8) | +1.0% (t 1.9) | no, but the wider range is mentioned |
+| A results date guessed from past years | stocks, 1 day | +0.3% (t 2.9) | +0.1% (t 0.7) | no, only a warning |
+| **What the options market charges for protection** | indices, 1 day | +0.3% (t 5.0) | +0.4% (t 4.6) | **yes** |
+| | everywhere else | 15 tests | | no |
+
+The first matters most on the day itself. When results came out inside the day,
+a plain 80% range held 31% of the time in the exam; the adjusted one held 77%.
+That rests on 4 US companies and 48 results days in the exam, so it is solid in
+direction and rough in size. `/predictions/record` has every figure.
+
 ## Tried and left out
+
+- **Crowd mood, positioning and news tone as a direction call**: see
+  [ANALYSIS.md](ANALYSIS.md). None passed.
+- **Rate-decision days**: no reliable extra movement in the markets tested, so
+  they are listed as dates to watch and do not widen the range.
 
 - **Ranking stocks against each other** (12-month and 6-month momentum,
   closeness to the 52-week high, low volatility). It worked before 2024 (rank
@@ -118,6 +141,7 @@ Read the table with these in mind:
 | `features.py` | what is measured from a price history; shared by training and live use |
 | `model.py` | features and weights to a distribution |
 | `training.py` | fitting, walk-forward, scoring |
+| `fear.py`, `reports.py` | the two upgrades |
 | `engine.py` | the registered `master` model and the evidence gate |
 | `weights.json` | every fitted number, each beside the record it earned |
 
@@ -136,7 +160,11 @@ python -m scripts.train_master --data DIR             # once, when finished
 optionally `high` and `low`. The files are not in this repository because most
 sources do not allow passing them on.
 
-**2024 to 2026 has now been looked at.** Changing the design because of the table
+The upgrades need a second folder, `--conditions DIR`; its layout is described in
+`training.py`.
+
+**2024 to 2026 has now been looked at twice**: once for the predictor, once for
+the two upgrades, whose design was also frozen beforehand. Changing the design because of the table
 above and scoring the same years again would prove nothing. A new design needs
 new data: forecasts made through `POST /predictions` are stored and scored as
 they fall due, and that record is the next honest test.

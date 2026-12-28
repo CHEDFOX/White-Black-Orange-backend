@@ -363,6 +363,9 @@ class CboeProvider(_DailyProvider):
     batch_note = "price index: dividends are not included on either basis"
     SERIES = {
         "VIX": "Cboe Volatility Index (S&P 500)",
+        "VIX3M": "Cboe 3-Month Volatility Index (S&P 500)",
+        "VXD": "Cboe DJIA Volatility Index",
+        "RVX": "Cboe Russell 2000 Volatility Index",
         "GVZ": "Cboe Gold Volatility Index",
         "OVX": "Cboe Crude Oil Volatility Index",
         "SPX": "S&P 500",

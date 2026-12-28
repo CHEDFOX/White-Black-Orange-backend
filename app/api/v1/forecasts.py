@@ -25,7 +25,7 @@ from app.forecasting.master.engine import MASTER
 from app.forecasting.store import forecast_history, get_forecast, store_forecast
 from app.pit.availability import AsOf
 from app.services.data_access import load_series, resolve_instrument
-from app.services.prediction_service import context_for
+from app.services.prediction_service import context_for, with_conditions
 
 router = APIRouter(prefix="/forecasts", tags=["forecasts"], dependencies=CommonGuards)
 
@@ -162,7 +162,8 @@ def create(
             f"{sum(g['expected_sessions'] for g in series.gaps)}_missing_sessions"
         )
 
-    context = replace(context_for(series), data_quality_flags=tuple(quality_flags))
+    context, _ = with_conditions(db, series, context_for(series))
+    context = replace(context, data_quality_flags=tuple(quality_flags))
 
     distribution = model.forecast(context, request.horizon)
     base_price = series.close[-1]

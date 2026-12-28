@@ -104,7 +104,10 @@ verified against real data or a real database — not merely scaffolded.
 | Crypto, currency, index and energy prices without a key | done, 4 adapters |
 | Any symbol on demand | done, `POST /predictions` |
 | Ranking stocks against each other | tested, **failed the exam**, left out |
-| News, earnings dates, economic calendar | not done |
+| Crowd psychology, market drivers, news, earnings dates, economic calendar | done, see [ANALYSIS.md](ANALYSIS.md) |
+| Everything in one call | done, `POST /analysis/full` |
+| Results dates and options market in the forecast | done where they passed both tests |
+| Accounts of companies outside the US | not done, needs a paid `EODHD_API_KEY` to build against |
 | Live record long enough to judge | needs months of stored forecasts |
 
 ## Frontend ✅
@@ -123,12 +126,10 @@ verified against real data or a real database — not merely scaffolded.
 - **Index constituents, point-in-time.** The peer-group schema is time-ranged
   and ready; the data needs a licensed index feed. Without it a historical
   index comparison would be survivorship-biased, so none is offered.
-- **Options, short interest, positioning, flows.** Four bubble signals report
-  unavailable as a result, and the assessment says a low score may reflect
-  missing data rather than low risk.
-- **News ingestion and sentiment.** The schema (articles, entity links,
-  extracted claims with verbatim passages) exists. No provider is configured,
-  so no sentiment is computed and no claim about investor psychology is made.
+- **Options chains, margin debt, retail flows.** They need licensed feeds.
+- **A stored news archive.** The schema (articles, entity links, extracted
+  claims with verbatim passages) exists; most sources do not allow keeping
+  their text, so news is searched live.
 - **Nonlinear ML models.** Gradient boosting was tried for the master predictor
   and was no better than a linear fit. Adding PyTorch before the evidence would be complexity substituting
   for performance.

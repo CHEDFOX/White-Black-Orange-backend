@@ -72,13 +72,20 @@ class ProviderHttpClient:
         )
 
     def get(self, path: str, *, params: dict | None = None) -> httpx.Response:
+        return self._send("GET", path, params=params)
+
+    def post(self, path: str, *, json: dict) -> httpx.Response:
+        """For queries too long for an address. Retried like a GET, so reads only."""
+        return self._send("POST", path, json=json)
+
+    def _send(self, method: str, path: str, **request) -> httpx.Response:
         attempt = 0
         last_exc: Exception | None = None
         while attempt <= self.max_retries:
             if self._limiter is not None:
                 self._limiter.acquire()
             try:
-                response = self._client.get(path, params=params)
+                response = self._client.request(method, path, **request)
             except httpx.HTTPError as exc:
                 last_exc = exc
                 log.warning(

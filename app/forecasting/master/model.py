@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from app.forecasting.master.fear import FEAR_FEATURES
 from app.forecasting.master.features import LEVEL_FEATURES
 from app.forecasting.master.markets import Drift
 
@@ -36,14 +37,17 @@ CENTRE_FEATURES = (*LEVEL_FEATURES, "range_level")
 _LEVEL_ZERO = -9.2
 
 
-def range_matrix(rows: pd.DataFrame, *, use_level: bool) -> np.ndarray:
+def range_matrix(
+    rows: pd.DataFrame, *, use_level: bool, use_fear: bool = False
+) -> np.ndarray:
     """Range features relative to the past year, plus how high that year was.
 
     Relative, so currencies moving 0.5% a day and coins moving 5% can share one
     fit. ``use_level`` is off for the fit that serves unknown markets.
     """
     year = rows["v252"].to_numpy()
-    cols = [
+    cols = [rows[name].to_numpy() for name in FEAR_FEATURES] if use_fear else []
+    cols += [
         rows[name].to_numpy() - year for name in ("v5", "v21", "v63", "v1260", "ewma")
     ]
     cols += [rows["downside"].to_numpy(), rows["intraday"].to_numpy()]
@@ -75,11 +79,14 @@ class Fit:
     # Expected simple return per bar from holding equities (EQUITY_PREMIUM).
     premium: float = 0.0
     centre_weights: list[float] = field(default_factory=list)
+    # Also reads the options market's fear (``fear.FEAR_FEATURES``).
+    use_fear: bool = False
 
     def sigma(self, rows: pd.DataFrame) -> np.ndarray:
         """Predicted range over the horizon, before the shape is applied."""
         year = rows["v252"].to_numpy()
-        fitted = range_matrix(rows, use_level=self.use_level) @ np.asarray(self.range_weights)
+        matrix = range_matrix(rows, use_level=self.use_level, use_fear=self.use_fear)
+        fitted = matrix @ np.asarray(self.range_weights)
         return np.exp((year + self.blend * fitted) / 2.0) * np.sqrt(self.bars)
 
     def centre(self, rows: pd.DataFrame, sigma: np.ndarray) -> np.ndarray:

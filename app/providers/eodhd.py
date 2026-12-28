@@ -649,6 +649,32 @@ class EodhdProvider(MarketDataProvider):
             return None
         return payload if isinstance(payload, dict) else None
 
+    def fetch_report_dates(
+        self, symbol: str, start: dt.date, end: dt.date
+    ) -> list[tuple[dt.date, bool | None]]:
+        """Earnings dates, past and coming: after the close, before the open, or not said."""
+        base, suffix = split_symbol(symbol)
+        payload = self._get_json(
+            "/api/calendar/earnings",
+            {"symbols": f"{base}.{suffix}", "from": start.isoformat(), "to": end.isoformat()},
+        )
+        rows = payload.get("earnings") if isinstance(payload, dict) else None
+        out = {
+            day: {"AfterMarket": True, "BeforeMarket": False}.get(row.get("before_after_market"))
+            for row in rows or ()
+            if (day := _parse_date(row.get("report_date"))) is not None
+        }
+        return sorted(out.items())
+
+    def fetch_news(self, symbol: str, start: dt.date, *, limit: int = 60) -> list[dict]:
+        """Recent articles tagged with a symbol, newest first."""
+        base, suffix = split_symbol(symbol)
+        payload = self._get_json(
+            "/api/news",
+            {"s": f"{base}.{suffix}", "from": start.isoformat(), "limit": str(limit)},
+        )
+        return [r for r in payload if isinstance(r, dict)] if isinstance(payload, list) else []
+
     def health_check(self) -> HealthStatus:
         started = now_utc()
         probe = "AAPL.US"

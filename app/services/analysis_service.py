@@ -270,6 +270,7 @@ def analyse(
     include_benchmark: bool = True,
     benchmark_ticker: str | None = None,
     params_by_method: dict[str, dict] | None = None,
+    extra_scalars: dict[str, float] | None = None,
     purpose: str = "analysis",
 ) -> AnalysisBundle:
     """Load a point-in-time series and run the requested methods over it."""
@@ -319,7 +320,7 @@ def analyse(
                 f"{as_of.cutoff.date()}."
             )
 
-    scalars = dict(fundamentals.scalars)
+    scalars = {**fundamentals.scalars, **(extra_scalars or {})}
     # Expose derived scalars the bubble and risk engines read by name.
     if len(series) > 1:
         scalars["realized_volatility"] = _annualised_vol(series)
@@ -427,7 +428,7 @@ def _annualised_vol(series: SeriesBundle) -> float:
     ]
     if len(rets) < 2:
         return 0.0
-    return statistics.stdev(rets) * math.sqrt(252)
+    return statistics.stdev(rets) * math.sqrt(series.bars_per_year)
 
 
 def build_disclosures(

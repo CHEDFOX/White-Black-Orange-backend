@@ -88,6 +88,10 @@ curl -s "localhost:8000/api/v1/forecasts/AAPL/compare?horizon=1mo" \
 curl -s -X POST localhost:8000/api/v1/predictions -H 'content-type: application/json' \
   -d '{"symbol": "BTC"}' | jq '{summary, price, price_date}'
 
+# Everything about one market: forecast, crowd, drivers, news, dates
+curl -s -X POST localhost:8000/api/v1/analysis/full -H 'content-type: application/json' \
+  -d '{"symbol": "BTC"}' | jq '{summary, points: [.points[].text], watch, missing}'
+
 # An evidence-linked report
 curl -s "localhost:8000/api/v1/reports/AAPL/historical?start=2022-01-01T00:00:00Z&end=2022-12-31T00:00:00Z" \
   | jq '{summary, claims: .claim_kind_counts, key: .reproduction_key}'
@@ -107,6 +111,7 @@ python -m scripts.smoke_api
 | **SEC EDGAR** | fundamentals, filings, 10.4k instrument universe | **yes, genuinely** | none; `SEC_USER_AGENT` required |
 | **FRED** | 12 macro series | **only with `FRED_API_KEY`** | none, or a free key |
 | **Binance, ECB, Cboe, EIA** | crypto, currencies, VIX and US indices, oil and gas | prices yes | none |
+| **Treasury, CFTC, FINRA, Cboe, OKX, alternative.me** | rates, positions, short interest, fear gauges | yes | none |
 | **Yahoo** | prices | no | none; unofficial, fallback only |
 | **fixture** | synthetic prices | yes | tests only, never served |
 
@@ -114,7 +119,7 @@ Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ## API
 
-33 endpoints at `/api/v1`, documented at `/docs`.
+37 endpoints at `/api/v1`, documented at `/docs`.
 
 | Group | Endpoints |
 |---|---|
@@ -122,6 +127,7 @@ Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 | Market data | candles (with one-directional aggregation), latest stored close |
 | Analysis | past, present, statistical, fundamentals, risk, bubble, trade-structure, custom |
 | Forecasts | models, horizons, create, compare, history, single record |
+| Full analysis | any symbol in one call, a stored one at any past moment, news and dates, the crowd-mood test |
 | Predictions | predict any symbol, predict a stored one, track record |
 | Reports | historical, current |
 | System | health, methods, data-sources, limitations |
@@ -135,6 +141,7 @@ Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 | [POINT_IN_TIME.md](docs/POINT_IN_TIME.md) | how each leak is prevented, and where it does not hold |
 | [DATA_SOURCES.md](docs/DATA_SOURCES.md) | providers, licensing, what is not ingested |
 | [PREDICTOR.md](docs/PREDICTOR.md) | the master predictor: what it can do, how it was tested, what failed |
+| [ANALYSIS.md](docs/ANALYSIS.md) | the full analysis: crowd psychology, drivers, news, dates, and what their tests found |
 | [LIMITATIONS.md](docs/LIMITATIONS.md) | what the platform does not know |
 | [OPERATIONS.md](docs/OPERATIONS.md) | running it, scheduled jobs, CI, backups |
 | [TASKS.md](docs/TASKS.md) | milestone tracker, honest status |
@@ -142,7 +149,7 @@ Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 ## Tests
 
 ```bash
-pytest                   # 455 tests: unit + database, no network
+pytest                   # 540 tests: unit + database, no network
 pytest -m network        # 24 live provider contract tests
 pytest -m database       # the PostgreSQL-backed subset
 ```

@@ -10,6 +10,8 @@ a retried ingestion must not duplicate a bar or invent a revision:
 * **Forecast evaluation** scores forecasts whose horizon has closed. This is
   the job that makes "historical forecasts are evaluated without hindsight"
   true in a running system rather than only in tests.
+* **Market conditions**: interest rates, positioning, fear indices and the
+  other things markets depend on, ready before anybody asks.
 * **Provider health** records reachability so the data-source endpoint reports
   a measured state rather than an assumption.
 
@@ -69,6 +71,11 @@ celery_app.conf.update(
         "refresh-macro": {
             "task": "app.jobs.celery_app.refresh_macro",
             "schedule": crontab(hour=12, minute=15),
+        },
+        "refresh-conditions": {
+            "task": "app.jobs.celery_app.refresh_conditions",
+            # Futures positions and short interest are published in the US afternoon.
+            "schedule": crontab(hour=22, minute=50),
         },
     },
 )
@@ -364,3 +371,15 @@ def refresh_macro() -> dict:
         "revisions_written": sum(r.revisions_written for r in reports),
         "has_vintages": any(r.has_vintages for r in reports),
     }
+
+
+@celery_app.task
+def refresh_conditions() -> dict:
+    """Bring what markets depend on up to date."""
+    from app.db.session import session_scope
+    from app.services.full_analysis import refresh_nightly
+
+    with session_scope() as session:
+        notes = refresh_nightly(session)
+    log.info("conditions_refreshed", problems=notes)
+    return {"problems": notes}

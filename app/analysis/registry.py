@@ -141,7 +141,9 @@ def _ensure_loaded() -> None:
     _LOADED = True
     from app.analysis import (  # noqa: F401
         bubble,
+        drivers,
         fundamental,
+        psychology,
         regime,
         risk,
         statistics,
@@ -212,6 +214,11 @@ def fingerprint_input(data: MethodInput, params: dict[str, Any]) -> str:
         "resolution": data.resolution,
         "params": {k: params[k] for k in sorted(params)},
     }
+    if data.series:
+        payload["series"] = {
+            name: hashlib.sha256(repr(tuple(values)).encode()).hexdigest()[:16]
+            for name, values in sorted(data.series.items())
+        }
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode()).hexdigest()[:32]
 

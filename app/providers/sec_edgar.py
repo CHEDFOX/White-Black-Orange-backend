@@ -170,6 +170,8 @@ class SecFiling:
     description: str | None
     is_xbrl: bool
     cik: str
+    # An 8-K's item numbers, "2.02,9.01": what it is about.
+    items: str = ""
 
     @property
     def url(self) -> str | None:
@@ -297,6 +299,7 @@ class SecEdgarProvider:
                     description=_idx(recent.get("primaryDocDescription"), i),
                     is_xbrl=bool(_idx(recent.get("isXBRL"), i)),
                     cik=padded,
+                    items=str(_idx(recent.get("items"), i) or ""),
                 )
             )
         return SecCompany(

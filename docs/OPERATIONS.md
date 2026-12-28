@@ -50,7 +50,7 @@ Server Components only, so the backend address and any API key stay server-side.
 
 ## Scheduled jobs
 
-A Celery worker and beat scheduler run five tasks. All are idempotent, because
+A Celery worker and beat scheduler run six tasks. All are idempotent, because
 a retried ingestion must not duplicate a bar or invent a revision.
 
 | Task | Schedule | Purpose |
@@ -60,6 +60,7 @@ a retried ingestion must not duplicate a bar or invent a revision.
 | `detect_recent_gaps` | 23:30 UTC | re-checks recent sessions against the trading calendar |
 | `record_provider_health` | every 30 min | so `/data-sources` reports a measured state rather than an assumption |
 | `refresh_macro` | 12:15 UTC | re-fetches the curated macro set |
+| `refresh_conditions` | 22:50 UTC | rates, positions, fear indices and the other things markets depend on, so the first full analysis of the day does not wait for them |
 
 Both the `worker` and the `scheduler` service must run for any of this to happen:
 the scheduler queues the work, the worker does it. Run exactly one scheduler.

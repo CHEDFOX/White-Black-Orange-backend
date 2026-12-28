@@ -99,11 +99,27 @@ change.
 |---|---|---|
 | `binance` | crypto against USDT | Binance's terms of use |
 | `ecb` | pairs among about 30 currencies | free to reuse, naming the ECB |
-| `cboe` | VIX, GVZ, OVX, SPX, DJX, RUT | **showing it to other people needs a Cboe licence** |
+| `cboe` | VIX, VIX3M, VXD, RVX, GVZ, OVX, SPX, DJX, RUT | **showing it to other people needs a Cboe licence** |
 | `eia` | Brent, WTI, Henry Hub gas | public domain, read from a GitHub mirror |
 
 Before putting any of this, or EODHD's data, in front of users, check that
 source's licence for display. `GET /data-sources` carries the summary of each.
+
+## Key-free published series — rates, positions, fear
+
+`app/providers/open_series.py`. Stored as macro series, dated by event and by
+when they became public.
+
+| Key | Serves | Terms |
+|---|---|---|
+| `treasury` | US 3-month, 2-year, 10-year rates; 10-year after inflation | public domain |
+| `cftc` | speculators' net futures positions, weekly | public domain |
+| `finra` | days needed to buy back shares sold short, twice a month | redistribution restricted |
+| `cboe_pc` | equity puts per call | **showing it to other people needs a Cboe licence** |
+| `crypto_fg` | Crypto Fear & Greed | free, crediting alternative.me beside it |
+| `okx` | funding rates, three months back | OKX's terms of use |
+
+News and calendars are in [ANALYSIS.md](ANALYSIS.md#news-and-dates).
 
 ## Fixture provider — tests only
 
@@ -129,11 +145,11 @@ discovered:
 
 | Missing | What it costs |
 |---|---|
-| Options chains | the bubble engine's options signal reports unavailable; implied-vs-realised volatility cannot be computed |
-| Short interest, positioning, flows | three more speculation signals unavailable |
+| Options chains | implied-vs-realised volatility only for markets with a volatility index |
+| Margin debt, retail flows | no measure of borrowed or retail money outside crypto funding |
 | Index constituents, point-in-time | a historical index comparison would be survivorship-biased, so none is offered |
 | Analyst estimates | no beat/miss reconstruction |
-| News text | event timelines hold filings and corporate actions only; no sentiment |
+| Full news text | headlines and summaries are searched live and not stored |
 | Trades and quotes (L1/L2) | no spread or microstructure measures |
 
 The bubble assessment reports each unavailable signal with its reason and
