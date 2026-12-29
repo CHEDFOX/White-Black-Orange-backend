@@ -61,6 +61,11 @@ services:
       # The EODHD "demo" token serves a fixed handful of symbols, so the stack
       # has real data with no signup. Set a real key for full coverage.
       EODHD_API_KEY: ${EODHD_API_KEY:-demo}
+      ALPACA_API_KEY_ID: ${ALPACA_API_KEY_ID:-}
+      ALPACA_API_SECRET_KEY: ${ALPACA_API_SECRET_KEY:-}
+      TWELVEDATA_API_KEY: ${TWELVEDATA_API_KEY:-}
+      UPSTOX_ANALYTICS_TOKEN: ${UPSTOX_ANALYTICS_TOKEN:-}
+      ALPACA_TRADING_URL: ${ALPACA_TRADING_URL:-https://paper-api.alpaca.markets}
       # The SEC requires a descriptive User-Agent with real contact details.
       SEC_USER_AGENT: ${SEC_USER_AGENT:-StockIntelligencePlatform/0.1 (set SEC_USER_AGENT)}
       # Without a FRED key only the latest revision of each macro series is
@@ -84,6 +89,11 @@ services:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/sip
       REDIS_URL: redis://redis:6379/0
       EODHD_API_KEY: ${EODHD_API_KEY:-demo}
+      ALPACA_API_KEY_ID: ${ALPACA_API_KEY_ID:-}
+      ALPACA_API_SECRET_KEY: ${ALPACA_API_SECRET_KEY:-}
+      TWELVEDATA_API_KEY: ${TWELVEDATA_API_KEY:-}
+      UPSTOX_ANALYTICS_TOKEN: ${UPSTOX_ANALYTICS_TOKEN:-}
+      ALPACA_TRADING_URL: ${ALPACA_TRADING_URL:-https://paper-api.alpaca.markets}
       SEC_USER_AGENT: ${SEC_USER_AGENT:-StockIntelligencePlatform/0.1 (set SEC_USER_AGENT)}
       FRED_API_KEY: ${FRED_API_KEY:-}
     depends_on:
@@ -103,6 +113,11 @@ services:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/sip
       REDIS_URL: redis://redis:6379/0
       EODHD_API_KEY: ${EODHD_API_KEY:-demo}
+      ALPACA_API_KEY_ID: ${ALPACA_API_KEY_ID:-}
+      ALPACA_API_SECRET_KEY: ${ALPACA_API_SECRET_KEY:-}
+      TWELVEDATA_API_KEY: ${TWELVEDATA_API_KEY:-}
+      UPSTOX_ANALYTICS_TOKEN: ${UPSTOX_ANALYTICS_TOKEN:-}
+      ALPACA_TRADING_URL: ${ALPACA_TRADING_URL:-https://paper-api.alpaca.markets}
       SEC_USER_AGENT: ${SEC_USER_AGENT:-StockIntelligencePlatform/0.1 (set SEC_USER_AGENT)}
       FRED_API_KEY: ${FRED_API_KEY:-}
     depends_on:

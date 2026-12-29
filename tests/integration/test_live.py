@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_db
+from app.core.calendars import get_calendar
 from app.core.errors import ProviderRateLimitError
 from app.core.timeutil import now_utc
 from app.main import app
@@ -120,6 +121,49 @@ def test_a_daily_source_takes_todays_price_from_one_that_is_live(client, sources
     sources(ecb=ecb, yahoo_chart=yahoo)
     assert get(client, "USDINR/live").json()["price"] == "93.5"
     assert asked == ["USDINR=X"]
+
+
+def test_todays_candle_takes_the_place_of_the_same_day_in_the_chart(client, sources):
+    """The ECB's day and a dealer's day begin at different hours."""
+    ecb, dealer = Market("USDINR", kind="currency"), Market()
+    ecb.fetch_quote = lambda symbol: None
+    plain, resolve = dealer.fetch_quote, ecb.resolve_instrument
+    asked = []
+    dealer.fetch_quote = lambda symbol: asked.append(symbol) or plain(symbol)
+    ecb.resolve_instrument = lambda *a, **k: replace(resolve(*a, **k), exchange_code="ECB")
+    sources(ecb=ecb, twelvedata=dealer)
+    reply = get(client, "USDINR/live").json()
+    assert (reply["price"], asked) == ("105", ["USD/INR"])
+    session = get_calendar("ECB").session(now_utc().date())
+    assert (reply["today"] and reply["today"]["t"]) == (session and session.open_utc.isoformat())
+
+
+def test_a_us_share_is_priced_at_alpaca_wherever_its_history_is_from(client, sources):
+    history, alpaca = Market("AAPL"), Market()
+    resolve, asked, plain = history.resolve_instrument, [], alpaca.fetch_quote
+    history.resolve_instrument = lambda *a, **k: (
+        (found := resolve(*a, **k)) and replace(found, exchange_code="XNAS", currency="USD")
+    )
+    alpaca.fetch_quote = lambda symbol: asked.append(symbol) or plain(symbol)
+    sources(yahoo_chart=history, alpaca=alpaca)
+    assert get(client, "AAPL/live").json()["price"] == "105"
+    assert (asked, history.quotes) == (["AAPL"], 0)
+
+
+def test_when_alpaca_does_not_know_a_ticker_it_is_not_a_us_share(db, sources):
+    """Yahoo's silence no longer leaves that open."""
+    alpaca, upstox = Market(), Market("TCS.NS")
+    alpaca.lists_all = lambda symbol: True
+    sources(alpaca=alpaca, yahoo_chart=Market(refuses=True), upstox=upstox)
+    found = onboarding.ensure_instrument(db, "TCS")
+    assert found.instrument.symbol == "TCS.NS"
+    assert "no US share has that ticker" in found.notes[0]
+    with pytest.raises(onboarding.ProviderUnavailableError):
+        onboarding.ensure_instrument(db, "NOPE")
+    # Neither does it for India, once Upstox has said no as well.
+    upstox.lists_all = lambda symbol: True
+    with pytest.raises(onboarding.NotFoundError):
+        onboarding.ensure_instrument(db, "NOPE")
 
 
 def test_a_bare_ticker_the_us_does_not_have_is_read_as_indian(db, sources):

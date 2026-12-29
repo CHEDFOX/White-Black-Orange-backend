@@ -23,10 +23,15 @@ class RateLimiter:
 
     A provider's published limit is a contract, not a suggestion: exceeding it
     is how an API key gets revoked, so the limiter blocks rather than letting
-    callers burst and fail.
+    callers burst and fail. With ``max_wait`` a caller that would have to wait
+    longer is refused instead, for sources whose allowance is so small that
+    someone would be kept waiting for most of a minute.
     """
 
-    def __init__(self, max_calls: int, period_seconds: float = 60.0) -> None:
+    def __init__(
+        self, max_calls: int, period_seconds: float = 60.0, max_wait: float | None = None
+    ) -> None:
+        self.max_wait = max_wait
         self.max_calls = max(1, max_calls)
         self.period = period_seconds
         self._calls: deque[float] = deque()
@@ -42,6 +47,10 @@ class RateLimiter:
                     self._calls.append(now)
                     return
                 wait = self.period - (now - self._calls[0])
+            if self.max_wait is not None and wait > self.max_wait:
+                raise ProviderRateLimitError(
+                    f"the {self.max_calls} calls allowed in {self.period:.0f} seconds are used up"
+                )
             time.sleep(max(wait, 0.01))
 
 
@@ -57,12 +66,14 @@ class ProviderHttpClient:
         rate_limit_per_minute: int | None = None,
         timeout: float | None = None,
         max_retries: int | None = None,
+        max_wait_seconds: float | None = None,
     ) -> None:
         self.provider_key = provider_key
         self.base_url = base_url.rstrip("/")
         self.max_retries = settings.provider_max_retries if max_retries is None else max_retries
         self._limiter = (
-            RateLimiter(rate_limit_per_minute) if rate_limit_per_minute else None
+            RateLimiter(rate_limit_per_minute, max_wait=max_wait_seconds)
+            if rate_limit_per_minute else None
         )
         self._client = httpx.Client(
             base_url=self.base_url,

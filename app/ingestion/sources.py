@@ -75,17 +75,20 @@ def get_data_source(session: Session, key: str) -> DataSource | None:
 
 def register_all_known_sources(session: Session) -> dict[str, DataSource]:
     """Register every adapter the build knows about, whether or not enabled."""
+    from app.providers.alpaca import ALPACA
     from app.providers.eodhd import CAPABILITIES as EODHD
     from app.providers.fixture import CAPABILITIES as FIXTURE
     from app.providers.fred import _capabilities as fred_caps
     from app.providers.open_data import OPEN_DATA_PROVIDERS
     from app.providers.open_series import OPEN_SERIES_PROVIDERS
     from app.providers.sec_edgar import CAPABILITIES as SEC
+    from app.providers.twelvedata import TWELVEDATA
     from app.providers.upstox import UPSTOX
     from app.providers.yahoo import CAPABILITIES as YAHOO
 
     known = set(session.execute(select(DataSource.key)).scalars())
-    wanted = {"eodhd", "upstox", "yahoo_chart", "sec_edgar", "fred", "fixture"}
+    wanted = {"eodhd", "alpaca", "upstox", "twelvedata", "yahoo_chart"}
+    wanted |= {"sec_edgar", "fred", "fixture"}
     wanted |= {a.capabilities.provider_key for a in OPEN_DATA_PROVIDERS}
     wanted |= {a.capabilities.provider_key for a in OPEN_SERIES_PROVIDERS}
     if not wanted <= known:
@@ -96,7 +99,9 @@ def register_all_known_sources(session: Session) -> dict[str, DataSource]:
     out: dict[str, DataSource] = {}
     out["eodhd"] = upsert_data_source(session, EODHD, kind="market_data", priority=10)
     out["yahoo_chart"] = upsert_data_source(session, YAHOO, kind="market_data", priority=50)
+    out["alpaca"] = upsert_data_source(session, ALPACA, kind="market_data", priority=15)
     out["upstox"] = upsert_data_source(session, UPSTOX, kind="market_data", priority=20)
+    out["twelvedata"] = upsert_data_source(session, TWELVEDATA, kind="market_data", priority=30)
     out["sec_edgar"] = upsert_data_source(session, SEC, kind="filings", priority=10)
     out["fred"] = upsert_data_source(session, fred_caps(), kind="macro", priority=10)
     out["fixture"] = upsert_data_source(

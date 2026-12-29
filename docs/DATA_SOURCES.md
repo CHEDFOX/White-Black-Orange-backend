@@ -88,8 +88,9 @@ calendars, price units (pence, cents) and the delay Yahoo publishes for each.
 
 **Turns programs away.** In December 2026 it answered 429 to this app, to an
 honest client name and to a plain Python client, on the first call. After a
-refusal the adapter leaves it alone for ten minutes. Do not count on it, and do
-not disguise the client to get past it.
+refusal the adapter leaves it alone for ten minutes. Do not count on it. The
+adapter has introduced itself as a browser since it was first written, which no
+longer helps; do not go further in that direction to get past the refusal.
 
 **Not for showing to others.** Yahoo's help page says: "You must not
 redistribute information displayed on or provided by Yahoo Finance."
@@ -161,6 +162,44 @@ need 260 days, which no MCX contract has, so they are made from the world price
 and say so. That covers gold, crude oil and natural gas; the other metals have
 no free world price here.
 
+## Alpaca — US shares, free key
+
+`app/providers/alpaca.py`. Switched on when both `ALPACA_API_KEY_ID` and
+`ALPACA_API_SECRET_KEY` are set. A paper (practice) account is enough and needs
+only an email address.
+
+| | |
+|---|---|
+| History | since 2016, from all US exchanges, once it is 15 minutes old; raw or adjusted for splits and dividends |
+| Live | the last trade on one exchange, IEX. Current, but quiet shares can go minutes without one, and its volume is left out because it is a small part of the whole |
+| Limits | 200 calls a minute; this app keeps to 150 |
+| Also settles | whether a ticker is a US share at all, which Yahoo's silence used to leave open |
+
+**Private, non-commercial use only,** and its agreement does not allow passing
+prices on or using them to train an AI model. So `app/forecasting/master` must
+not be refitted on Alpaca's prices; forecasting from them is ordinary use.
+
+Tested against the replies in Alpaca's own documentation. It has **not been run
+with a real key yet**: how share classes are written (`BRK.B`) is the first
+thing to check.
+
+## Twelve Data — live currencies, free key
+
+`app/providers/twelvedata.py`. Switched on when `TWELVEDATA_API_KEY` is set. It
+gives the live price for currencies whose history comes from the ECB, the whole
+history for the 1,300 pairs the ECB does not publish, and US shares when Alpaca
+has no key.
+
+| | |
+|---|---|
+| Limits | 8 calls a minute and 800 a day. A price is held for a minute, so one pair can be watched for about 13 hours a day |
+| When used up | the last official daily rate is given and called that |
+| Checked | with its public demo key in US trading hours: Apple and EUR/USD live; the ECB's rate was inside the day's range on 99.8% of days since 2016 |
+| Not checked | whether the free key includes every pair, USD/INR among them: the demo key has only a few |
+
+**Private use only.** Its help page allows a chart that only you see; showing
+the prices to other people needs a business plan.
+
 ## Which free source covers which market
 
 Checked in December 2026. "Show" means showing the prices to users of an app.
@@ -171,9 +210,10 @@ Checked in December 2026. "Show" means showing the prices to users of an app.
 | India: NSE, BSE | yes | ten years | Upstox | no |
 | India: MCX | yes | the contract's own life | Upstox | no |
 | Currencies, 30 of them | daily | yes | ECB | yes, naming the ECB |
+| Currencies, 1,300 pairs | yes | yes | Twelve Data, free key | no |
 | Oil and gas | days late | yes | EIA | yes |
 | VIX and US indices | daily | yes | Cboe | no |
-| US shares | IEX only | since 2016 | Alpaca, needs a free key; not built | not checked |
+| US shares | IEX only | since 2016 | Alpaca, free key | no |
 | Shares elsewhere | 15 min late | one year | EODHD free key, 20 calls a day; too short to forecast from | no |
 
 No free source was found that gives long history for shares in every country and

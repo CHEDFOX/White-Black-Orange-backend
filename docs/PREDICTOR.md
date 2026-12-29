@@ -34,6 +34,7 @@ curl localhost:8000/api/v1/predictions/record
 | US stocks and funds | `AAPL`, `MSFT`, `TSLA`, `AMZN`, `VTI` | others need `EODHD_API_KEY` |
 | Indian stocks and indices | `RELIANCE`, `TCS.NS`, `500325.BO`, `NIFTY` | no; private use only |
 | MCX futures | `GOLD.MCX`, `CRUDEOIL.MCX` | no; private use only. Forecasts come from the world price |
+| US stocks and funds | `AAPL`, `BRK.B`, `VTI` | `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY`, free; private use only |
 | Stocks elsewhere | `BMW.XETRA`, `7203.T`, `HSBA.L` | `EODHD_API_KEY` |
 
 If a symbol could mean two things, pass `market` (`BTC` is a coin by default;

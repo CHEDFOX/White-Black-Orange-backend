@@ -177,6 +177,10 @@ class _DailyProvider(MarketDataProvider):
     def _rows(self, symbol: str, start: dt.date, end: dt.date) -> list[Row]:
         """Rows for ``symbol`` in the window, any order."""
 
+    def _rows_on(self, basis: str, symbol: str, start: dt.date, end: dt.date) -> list[Row]:
+        """The same on one adjustment basis, for sources that serve more than one."""
+        return self._rows(symbol, start, end)
+
     def _download(self, path: str) -> bytes:
         held = self._cache.get(path)
         if held and time.monotonic() - held[0] < _CACHE_SECONDS:
@@ -205,7 +209,10 @@ class _DailyProvider(MarketDataProvider):
         calendar = get_calendar(instrument.exchange_code)
         now = now_utc()
         bars: list[ProviderBar] = []
-        for row in self._rows(instrument.provider_symbol, start.date(), end.date()):
+        rows = self._rows_on(
+            request.adjustment_basis, instrument.provider_symbol, start.date(), end.date()
+        )
+        for row in rows:
             if not start.date() <= row.day <= end.date():
                 continue
             close_local = calendar.early_closes.get(row.day, calendar.close_time)

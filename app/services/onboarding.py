@@ -147,7 +147,10 @@ def candidates(symbol: str, market: Market | None = None) -> tuple[str, list[tup
         return f"{coin}-USD", [*tokens, *dollars]
     if market is Market.FOREX:
         pair = "".join(ch for ch in text.removesuffix("=X") if ch.isalpha())
-        return pair, [("ecb", pair), ("eodhd", f"{pair}.FOREX"), ("yahoo_chart", f"{pair}=X")]
+        return pair, [
+            ("ecb", pair), ("eodhd", f"{pair}.FOREX"),
+            ("twelvedata", f"{pair[:3]}/{pair[3:]}"), ("yahoo_chart", f"{pair}=X"),
+        ]
     if market in (Market.INDEX, Market.VOLATILITY):
         code = text.lstrip("^")
         code = INDEX_NAMES.get(code, code)
@@ -168,7 +171,10 @@ def candidates(symbol: str, market: Market | None = None) -> tuple[str, list[tup
     # A ticker the US does not have is most often meant for the exchange at home.
     at_home = f"{ticker}.{_HOME}"
     home = [("upstox", at_home), ("yahoo_chart", at_home)] if symbol_only(symbol) else []
-    return ticker, [("eodhd", f"{ticker}.US"), ("yahoo_chart", ticker), *home]
+    return ticker, [
+        ("eodhd", f"{ticker}.US"), ("alpaca", ticker), ("twelvedata", ticker),
+        ("yahoo_chart", ticker), *home,
+    ]
 
 
 def venue_in_india(venue: Venue) -> bool:
@@ -375,14 +381,17 @@ def _ensure(session: Session, symbol: str, market: Market | None) -> Onboarded:
     register_all_known_sources(session)
     active = active_provider_keys()
     tried: list[str] = []
-    unreachable = False
+    # For the symbol itself (False) and its Indian namesake (True): whether a source
+    # kept silent, and whether one that lists that whole market said it is not there.
+    silent: set[bool] = set()
+    settled: set[bool] = set()
     # A coin new to one exchange may be old at the next source.
     needed = now_utc().date() - dt.timedelta(days=MIN_BARS + 5)
     young: list[tuple[str, str]] = []
     queue = deque(asks)
     # Too little history is only settled for when every source has answered:
     # what is stored now is what this coin is read from later.
-    while queue or (young and not unreachable):
+    while queue or (young and not silent):
         settle = not queue
         key, provider_symbol = queue.popleft() if queue else young.pop(0)
         if key not in active:
@@ -399,12 +408,13 @@ def _ensure(session: Session, symbol: str, market: Market | None) -> Onboarded:
                 young.append((key, provider_symbol))
                 continue
         except PlatformError as exc:
-            unreachable = unreachable or isinstance(
-                exc, ProviderUnavailableError | ProviderRateLimitError
-            )
+            if isinstance(exc, ProviderUnavailableError | ProviderRateLimitError):
+                silent.add(at_home)
             tried.append(f"{key}: {exc.message}")
             continue
         if resolved is None:
+            if hasattr(provider, "lists_all") and provider.lists_all(provider_symbol):
+                settled.add(at_home)
             demo = getattr(provider, "is_demo", False)
             tried.append(
                 f"{key}: does not have {provider_symbol}"
@@ -416,13 +426,14 @@ def _ensure(session: Session, symbol: str, market: Market | None) -> Onboarded:
             tried.append(f"{key}: {provider_symbol} last traded on {traded:%d %B %Y}")
             continue
         notes = []
+        sure = False not in silent - settled
         if at_home:
-            notes.append(_home_note(name, sure=not unreachable))
+            notes.append(_home_note(name, sure=sure))
         elif key in ("yahoo_chart", "eodhd") and "." in name:
             # One name whichever source has it: SAN.MC is not SAN.PA.
             resolved = replace(resolved, symbol=name)
         # Found again under the name it was asked for, unless that could change.
-        remember = resolved.symbol != name and not unreachable and not name.endswith(".MCX")
+        remember = resolved.symbol != name and sure and not name.endswith(".MCX")
         existing = find_by_provider_identifier(session, source.id, resolved.provider_symbol)
         if existing is not None:
             if remember:
@@ -452,6 +463,6 @@ def _ensure(session: Session, symbol: str, market: Market | None) -> Onboarded:
         return out
 
     message = f"no source has {symbol!r} ({'; '.join(tried)})"
-    if unreachable:
+    if silent - settled:
         raise ProviderUnavailableError(message, details={"tried": tried})
     raise NotFoundError(message, details={"tried": tried})

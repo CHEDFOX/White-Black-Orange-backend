@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     # Comma-separated, highest priority first. Only providers whose credential
     # requirements are satisfied are activated at runtime.
     market_data_providers: str = (
-        "eodhd,upstox,binance,okx_spot,coingecko,ecb,cboe,eia,yahoo_chart"
+        "eodhd,alpaca,upstox,binance,okx_spot,coingecko,ecb,cboe,eia,twelvedata,yahoo_chart"
     )
     provider_request_timeout_seconds: float = 20.0
     provider_max_retries: int = 3
@@ -67,6 +67,16 @@ class Settings(BaseSettings):
     # India and MCX. Free, read-only and valid a year, from the Analytics tab of
     # Upstox's developer page. For private use only.
     upstox_analytics_token: str | None = None
+
+    # US shares, live and past. A free practice account gives both halves of the
+    # key; for a funded account the address is https://api.alpaca.markets.
+    # For private use only.
+    alpaca_api_key_id: str | None = None
+    alpaca_api_secret_key: str | None = None
+    alpaca_trading_url: str = "https://paper-api.alpaca.markets"
+
+    # Live currencies. The free key allows 800 calls a day, for private use only.
+    twelvedata_api_key: str | None = None
 
     # Raises CoinGecko's free limits. Its free plan is for personal use only.
     coingecko_api_key: str | None = None

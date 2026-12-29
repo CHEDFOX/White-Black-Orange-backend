@@ -249,6 +249,8 @@ def test_upstox_finds_shares_funds_indices_and_bse_numbers():
     for unknown in ("BOND.NS", "NOPE.NS", "AAPL", "7203.T"):
         assert source.resolve_instrument(unknown) is None
     assert len(source.asked) == 2, "each list is read once"
+    assert source.lists_all("NOPE.NS")
+    assert not source.lists_all("N225"), "it has only a few of the indices"
 
 
 def test_mcx_means_the_contract_people_are_trading():

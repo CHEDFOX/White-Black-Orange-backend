@@ -39,6 +39,9 @@ behaviour most:
 |---|---|
 | `MARKET_DATA_PROVIDERS` | comma-separated, priority order. A provider whose credential is unmet is skipped and the reason is reported by `/data-sources`. |
 | `EODHD_API_KEY` | `demo` serves a fixed symbol set; a real key unlocks full coverage |
+| `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY` | free; switch on live US shares. Both halves are needed |
+| `TWELVEDATA_API_KEY` | free; switches on live currencies |
+| `UPSTOX_ANALYTICS_TOKEN` | free, valid a year; Indian prices work without it today |
 | `FRED_API_KEY` | **turns on real macro vintages.** Without it, macro analysis uses revised figures and discloses that per series. |
 | `SEC_USER_AGENT` | required by the SEC; anonymous clients are throttled or blocked |
 | `LLM_PROVIDER` | `null` by default. The platform is fully functional and reports contain no generated prose. |

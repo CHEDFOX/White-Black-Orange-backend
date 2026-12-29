@@ -49,11 +49,13 @@ def _bootstrap() -> None:
     if _FACTORIES:
         return
 
+    from app.providers.alpaca import ALPACA, AlpacaProvider
     from app.providers.eodhd import CAPABILITIES as EODHD_CAPS
     from app.providers.eodhd import EodhdProvider
     from app.providers.fixture import CAPABILITIES as FIXTURE_CAPS
     from app.providers.fixture import FixtureProvider
     from app.providers.open_data import OPEN_DATA_PROVIDERS
+    from app.providers.twelvedata import TWELVEDATA, TwelveDataProvider
     from app.providers.upstox import UPSTOX, UpstoxProvider
     from app.providers.yahoo import CAPABILITIES as YAHOO_CAPS
     from app.providers.yahoo import YahooChartProvider
@@ -77,6 +79,24 @@ def _bootstrap() -> None:
         ),
     )
     register_provider("upstox", UpstoxProvider, UPSTOX)
+    register_provider(
+        "alpaca",
+        AlpacaProvider,
+        ALPACA,
+        credential_check=lambda: (
+            None
+            if settings.alpaca_api_key_id and settings.alpaca_api_secret_key
+            else "ALPACA_API_KEY_ID or ALPACA_API_SECRET_KEY is empty"
+        ),
+    )
+    register_provider(
+        "twelvedata",
+        TwelveDataProvider,
+        TWELVEDATA,
+        credential_check=lambda: (
+            None if settings.twelvedata_api_key else "TWELVEDATA_API_KEY is empty"
+        ),
+    )
     register_provider("fixture", FixtureProvider, FIXTURE_CAPS)
     for adapter in OPEN_DATA_PROVIDERS:
         register_provider(adapter.capabilities.provider_key, adapter, adapter.capabilities)

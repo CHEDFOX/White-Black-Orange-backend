@@ -191,6 +191,10 @@ class UpstoxProvider(_DailyProvider):
             return next((c for expires, c in traded if expires > soon), None)
         return found
 
+    def lists_all(self, symbol: str) -> bool:
+        """Every share on NSE and BSE and every MCX future is listed, not every index."""
+        return symbol.rpartition(".")[2] in _SUFFIXES
+
     def listed(self, exchange: str) -> list[ProviderInstrument]:
         """Everything on NSE, BSE or MCX that is a share, a fund or a future."""
         return list({i.provider_symbol: i for i in self._list(exchange).values()}.values())
